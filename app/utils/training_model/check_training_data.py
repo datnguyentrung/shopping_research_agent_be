@@ -1,32 +1,37 @@
 import pandas as pd
 
-CLEANNED_TRAINING_DATA_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_2\data\cleaned_training_data.csv'
-TRAINING_DATA_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_2\data\training_data.csv'
-CATEGORY_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_2\data\category.csv'
-CATEGORY_MISSING_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_2\data\category_missing.csv'
-CURRENT_CATEGORY_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_2\data\category_current.csv'
+CLEANNED_TRAINING_DATA_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_3\data\cleaned_training_data.csv'
+TRAINING_DATA_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_3\data\training_data.csv'
+CATEGORY_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_3\data\category.csv'
+CATEGORY_MISSING_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_3\data\category_missing.csv'
+CURRENT_CATEGORY_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_3\data\category_current.csv'
 
 def print_count_per_category(file_path):
-    df = pd.read_csv(file_path)
+    try:
+        # Chỉ cần đọc file 1 lần duy nhất
+        df = pd.read_csv(file_path)
 
-    if 'category_name' in df.columns:
-        category_counts = df['category_name'].value_counts()
+        # Sử dụng len(df) để lấy số dòng dữ liệu thực tế
+        print(f"Tổng số dòng dữ liệu: {len(df)}")
 
-        # DÒNG QUAN TRỌNG ĐÂY: Thiết lập in không giới hạn số dòng
-        pd.set_option('display.max_rows', None)
+        if 'category_name' in df.columns:
+            # Tính toán thống kê
+            category_counts = df['category_name'].value_counts()
 
-        print("=" * 30)
-        print("THỐNG KÊ CHI TIẾT TOÀN BỘ 130 NHÃN:")
-        print(category_counts)
-        print("=" * 30)
+            # Thiết lập hiển thị toàn bộ
+            with pd.option_context('display.max_rows', None):
+                print("=" * 30)
+                print("THỐNG KÊ CHI TIẾT TOÀN BỘ 130 NHÃN:")
+                print(category_counts)
+                print("=" * 30)
 
-        print(f"Tổng cộng có {len(category_counts)} nhãn đã có dữ liệu.")
+            print(f"Tổng cộng có {len(category_counts)} nhãn đã có dữ liệu.")
 
-        # Reset lại cấu hình sau khi in (tùy chọn)
-        pd.reset_option('display.max_rows')
-    else:
-        print(f"Lỗi: Không tìm thấy cột 'category_name'.")
+        else:
+            print(f"Lỗi: Không tìm thấy cột 'category_name' trong file.")
 
+    except Exception as e:
+        print(f"Đã xảy ra lỗi khi đọc file: {e}")
 
 def print_count_per_category_having_depth(file_path):
     df = pd.read_csv(file_path)
@@ -71,7 +76,7 @@ def save_missing_categories(category_path, data_path, output_path):
     # 3. Lọc: Lấy những thằng có count < 300 (bao gồm cả bọn 0 mẫu)
     # Đồng thời bỏ qua Level 1, 2 vì bạn không cần bổ sung cho nhãn cha
     missing_df = category_df[
-        (category_df['query_count'] < 300) &
+        (category_df['query_count'] < 500) &
         (~category_df['level'].isin([1, 2]))
     ].copy()
 
@@ -133,5 +138,5 @@ def save_current_categories(category_path, data_path, output_path):
 
 if __name__ == "__main__":
     # save_missing_categories(CATEGORY_PATH, CLEANNED_TRAINING_DATA_PATH, CATEGORY_MISSING_PATH)
-    # print_count_per_category_having_depth(CLEANNED_TRAINING_DATA_PATH)
+    # print_count_per_category(CLEANNED_TRAINING_DATA_PATH)
     save_current_categories(CATEGORY_PATH,CLEANNED_TRAINING_DATA_PATH, CURRENT_CATEGORY_PATH)

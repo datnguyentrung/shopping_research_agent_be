@@ -21,28 +21,33 @@ import re
 import glob
 import unicodedata
 
+from tqdm import tqdm
+
+tqdm.pandas(desc="Processing")
+
 # ─────────────────────────────────────────────
 # CẤU HÌNH
 # ─────────────────────────────────────────────
-INPUT_PATH  = r'D:\Thực tập MB\Shopping_Research_Agent_V1_2\data\parquet_chunks_v2'
-OUTPUT_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_2\data\cleaned_training_data.csv'
+INPUT_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_3\data\parquet_chunks'
+OUTPUT_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_3\data\cleaned_training_data.csv'
 
-MAX_SAMPLES_PER_CATEGORY = 5_000   # Cap tối đa trên mỗi nhãn
-MIN_SAMPLES_PER_CATEGORY = 500      # 🗑️ MỚI: XÓA HOÀN TOÀN nhãn nếu số lượng < ngưỡng này
-MIN_SAMPLES_WARNING      = 1000     # Cảnh báo nếu nhãn < ngưỡng này (dành cho các nhãn đã qua ải MIN ở trên)
-MIN_QUERY_WORDS          = 1        # Tối thiểu 1 từ
-MAX_QUERY_WORDS          = 100      # Quá dài → cắt bớt thay vì bỏ
-MIN_ALPHA_RATIO          = 0.5      # Tỷ lệ ký tự chữ tối thiểu
+MAX_SAMPLES_PER_CATEGORY = 5_000  # Cap tối đa trên mỗi nhãn
+MIN_SAMPLES_PER_CATEGORY = 500  # 🗑️ MỚI: XÓA HOÀN TOÀN nhãn nếu số lượng < ngưỡng này
+MIN_SAMPLES_WARNING = 1000  # Cảnh báo nếu nhãn < ngưỡng này (dành cho các nhãn đã qua ải MIN ở trên)
+MIN_QUERY_WORDS = 1  # Tối thiểu 1 từ
+MAX_QUERY_WORDS = 100  # Quá dài → cắt bớt thay vì bỏ
+MIN_ALPHA_RATIO = 0.5  # Tỷ lệ ký tự chữ tối thiểu
 
 # ─────────────────────────────────────────────
 # CLEAN TEXT
 # ─────────────────────────────────────────────
-_RE_HTML    = re.compile(r'<[^>]+>')
-_RE_URL     = re.compile(r'https?://\S+|www\.\S+')
-_RE_EMAIL   = re.compile(r'\S+@\S+\.\S+')
+_RE_HTML = re.compile(r'<[^>]+>')
+_RE_URL = re.compile(r'https?://\S+|www\.\S+')
+_RE_EMAIL = re.compile(r'\S+@\S+\.\S+')
 _RE_SPECIAL = re.compile(r'[^\w\s\-\'\,\.]')
-_RE_SPACES  = re.compile(r'\s{2,}')
-_RE_REPEAT  = re.compile(r'(.)\1{3,}')   # aaaa → a
+_RE_SPACES = re.compile(r'\s{2,}')
+_RE_REPEAT = re.compile(r'(.)\1{3,}')  # aaaa → a
+
 
 def clean_query(text: str) -> str:
     if not isinstance(text, str):
@@ -52,7 +57,7 @@ def clean_query(text: str) -> str:
     text = _RE_HTML.sub(' ', text)
     text = _RE_URL.sub(' ', text)
     text = _RE_EMAIL.sub(' ', text)
-    text = _RE_REPEAT.sub(r'\1', text)      # "loooove" → "love"
+    text = _RE_REPEAT.sub(r'\1', text)  # "loooove" → "love"
     text = _RE_SPECIAL.sub(' ', text)
     text = _RE_SPACES.sub(' ', text)
     return text.strip()
@@ -119,36 +124,41 @@ def process_data(input_path: str, output_path: str):
 
     required_cols = {
         'search_query', 'category_id', 'category_name',
-        'depth' # TODO: Bỏ 'depth' nếu không cần nữa
+        # 'depth' # TODO: Bỏ 'depth' nếu không cần nữa
     }
     missing_cols = required_cols - set(df.columns)
     if missing_cols:
         raise ValueError(f"❌ File thiếu cột: {missing_cols}")
 
     # ── 2. Bỏ dòng null ──
-    df = df.dropna(subset=[
-        'search_query', 'category_id', 'category_name',
-        'depth' # TODO: Bỏ 'depth' nếu không cần nữa
-    ])
+    df = df.dropna(subset=['search_query', 'category_id', 'category_name'])
     after_null = len(df)
     print(f"   Sau bỏ null: {after_null:,} (bỏ {initial_count - after_null:,})")
 
-    # ── 3. Clean text ──
-    print("\n🧹 Đang clean query...")
-    df['search_query'] = df['search_query'].apply(clean_query)
+    # 🛑 CHIẾN THUẬT MỚI: DEDUP THÔ TRƯỚC KHI CLEAN (Cứu tinh tốc độ)
+    print("\n⚡ Đang xóa trùng lặp thô (tiết kiệm thời gian xử lý)...")
+    df = df.drop_duplicates(subset=['search_query', 'category_id'])
+    before_clean = len(df)
+    print(f"   Đã giảm từ {after_null:,} xuống còn {before_clean:,} dòng cần Clean!")
 
-    # Truncate query quá dài
-    df['search_query'] = df['search_query'].apply(truncate_query)
+    # ── 3. Clean text (CÓ THANH TIẾN TRÌNH) ──
+    print("\n🧹 Đang clean query (Vui lòng xem thanh tiến trình)...")
+
+    # Thay vì dùng .apply(), ta dùng .progress_apply() của tqdm
+    df['search_query'] = df['search_query'].progress_apply(clean_query)
+
+    print("✂️ Đang cắt query quá dài...")
+    df['search_query'] = df['search_query'].progress_apply(truncate_query)
 
     # ── 4. Filter ──
-    print("🔍 Đang lọc query không hợp lệ...")
-    valid_mask = df['search_query'].apply(is_valid_query)
+    print("\n🔍 Đang lọc query không hợp lệ...")
+    valid_mask = df['search_query'].progress_apply(is_valid_query)
     df = df[valid_mask]
     after_filter = len(df)
-    print(f"   Sau lọc: {after_filter:,} (bỏ {after_null - after_filter:,})")
+    print(f"   Sau lọc: {after_filter:,} (bỏ {before_clean - after_filter:,})")
 
-    # ── 5. Dedup ──
-    print("🔁 Đang xóa trùng lặp...")
+    # ── 5. Dedup Tinh (Xóa trùng lặp lại lần cuối sau khi đã clean) ──
+    print("\n🔁 Đang xóa trùng lặp tinh...")
     df['_query_lower'] = df['search_query'].str.lower().str.strip()
     df = df.drop_duplicates(subset=['_query_lower', 'category_id'], keep='first')
     df = df.drop(columns=['_query_lower'])
@@ -204,14 +214,14 @@ def process_data(input_path: str, output_path: str):
     # ── 9. Lưu ──
     df_final = df_final[[
         'category_id', 'category_name', 'search_query',
-        'depth'  # TODO: Bỏ 'depth' nếu không cần nữa
+        # 'depth'  # TODO: Bỏ 'depth' nếu không cần nữa
     ]]
     df_final.to_csv(output_path, index=False, encoding='utf-8-sig')
 
     # ── 10. Báo cáo tổng kết ──
-    print(f"\n{'='*55}")
+    print(f"\n{'=' * 55}")
     print(f"  BÁO CÁO CUỐI")
-    print(f"{'='*55}")
+    print(f"{'=' * 55}")
     print(f"  Dòng ban đầu          : {initial_count:>10,}")
     print(f"  Sau bỏ null           : {after_null:>10,}")
     print(f"  Sau filter            : {after_filter:>10,}")
@@ -220,7 +230,7 @@ def process_data(input_path: str, output_path: str):
     print(f"  Sau cân bằng (final)  : {after_balance:>10,}")
     print(f"  Số nhãn chốt          : {df_final['category_id'].nunique():>10,}")
     print(f"  File lưu tại          : {output_path}")
-    print(f"{'='*55}")
+    print(f"{'=' * 55}")
 
     print(f"\n📊 Phân phối nhãn (top 5 nhiều nhất):")
     top5 = cat_counts_after.sort_values(ascending=False).head(5)

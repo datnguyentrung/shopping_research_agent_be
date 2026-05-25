@@ -5,8 +5,8 @@ import pandas as pd
 
 logger = logging.getLogger(__name__)
 
-CLEANNED_TRAINING_DATA_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_2\data\cleaned_training_data.csv'
-ADDITIONAL_TRAINING_DATA_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_2\data\additional_training_data.csv'
+CLEANNED_TRAINING_DATA_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_3\data\cleaned_training_data.csv'
+ADDITIONAL_TRAINING_DATA_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_3\data\additional_training_data.csv'
 
 def add_additional_data_to_cleaned(drop_duplicates: bool = True) -> None:
     """Thêm dữ liệu từ `additional_training_data.csv` vào `cleaned_training_data.csv`.

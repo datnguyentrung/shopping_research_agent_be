@@ -6,14 +6,14 @@ import pandas as pd
 from google import genai
 from google.genai import Client, types
 
-from app.core.config.config import settings
+from app.core.config import settings
 
 # Logger module-level
 logger = logging.getLogger(__name__)
 
-CATEGORY_MISSING_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_2\data\category_missing.csv'
-CLEANNED_TRAINING_DATA_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_2\data\cleaned_training_data.csv'
-ADDITIONAL_TRAINING_DATA_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_2\data\additional_training_data.csv'
+CATEGORY_MISSING_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_3\data\category_missing.csv'
+CLEANNED_TRAINING_DATA_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_3\data\cleaned_training_data.csv'
+ADDITIONAL_TRAINING_DATA_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_3\data\additional_training_data.csv'
 
 # 1. Khởi tạo Client
 client: Client = genai.Client(api_key=settings.GOOGLE_API_KEY)
@@ -53,7 +53,9 @@ def original_data_preparation(missing_df: pd.DataFrame, cleaned_df: pd.DataFrame
 
     missing_categories: Iterable[int] = set(missing_df["id"].tolist())
     filtered_df = cleaned_df[cleaned_df["category_id"].isin(missing_categories)]
-    grouped = filtered_df.groupby("category_id")["search_query"].apply(list)
+    grouped = filtered_df.groupby("category_id")["search_query"].apply(
+        lambda x: x.sample(n=min(len(x), 10), random_state=42).tolist()
+    )
     return grouped.to_dict()
 
 
@@ -198,7 +200,7 @@ def _collect_augmented_data(
     return augmented
 
 
-def augment_with_gemini(batch_size: int = 10, target_per_category: int = 300, min_new_per_category: int = 80) -> None:
+def augment_with_gemini(batch_size: int = 10, target_per_category: int = 500, min_new_per_category: int = 80) -> None:
     """Augment dữ liệu search query cho các category còn thiếu bằng Gemini.
 
     - Đọc `category_missing.csv` và `cleaned_training_data.csv` từ thư mục `data/`.
