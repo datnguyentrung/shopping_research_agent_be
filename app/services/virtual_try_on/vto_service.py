@@ -72,51 +72,7 @@ async def run_vto_background_task(
         result_data_uri = None
 
         # ==========================================
-        # PHƯƠNG ÁN 1: DÙNG GOOGLE GEMINI / IMAGEN FALLBACK (ƯU TIÊN)
-        # ==========================================
-        try:
-            logger.info(f"[{request_id}] Đang khởi tạo tiến trình sinh ảnh bằng Google Gemini Ecosystem...")
-
-            with open(person_path, "rb") as f:
-                person_bytes = f.read()
-            with open(garment_path, "rb") as f:
-                garment_bytes = f.read()
-
-            person_mime, _ = mimetypes.guess_type(person_path)
-            garment_mime, _ = mimetypes.guess_type(garment_path)
-
-            # Đóng gói payload theo cấu trúc chuẩn của google-genai SDK v1
-            gemini_contents = [
-                types.Content(
-                    role="user",
-                    parts=[
-                        types.Part.from_text(text=vto_instruction),
-                        types.Part.from_bytes(data=person_bytes, mime_type=person_mime or "image/jpeg"),
-                        types.Part.from_bytes(data=garment_bytes, mime_type=garment_mime or "image/jpeg"),
-                    ]
-                )
-            ]
-
-            gemini_config = types.GenerateContentConfig(
-                image_config=types.ImageConfig(
-                    image_size="1K",
-                ),
-                response_modalities=["IMAGE", "TEXT"],
-            )
-
-            # Gọi tiến trình xử lý vòng lặp các model Gemini
-            result_data_uri = await generate_image_with_fallback_async(
-                contents=gemini_contents,
-                config=gemini_config,
-                vto_instruction=vto_instruction,  # Truyền thêm prompt để phòng khi dùng Imagen 4.0
-                garment_path=garment_path  # Truyền thêm path ảnh trang phục
-            )
-
-        except Exception as gemini_err:
-            logger.warning(f"[{request_id}] Lỗi phát sinh trong cấu trúc chạy Gemini: {gemini_err}")
-
-        # ==========================================
-        # PHƯƠNG ÁN 2: FALLBACK CUỐI CÙNG - DÙNG FLUX (OPENROUTER)
+        # DÙNG FLUX (OPENROUTER)
         # ==========================================
         if not result_data_uri:
             logger.info(
