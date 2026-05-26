@@ -143,7 +143,7 @@ async def get_chat_history(
     Endpoint cho FE gọi khi load lại trang để vẽ lại lịch sử:
     Chỉ bao gồm câu hỏi gốc và báo cáo Final Summary.
     """
-    state = await get_or_create_state(session_id)
+    state = await get_or_create_state(session_id, user_id=current_user)
 
     return {
         "sessionId": session_id,

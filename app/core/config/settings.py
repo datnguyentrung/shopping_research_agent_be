@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     VERTEX_ENGINE_ID: str = ""  # Đã sửa lại lỗi chính tả từ VERTX thành VERTEX
     PROJECT_ID: str = ""
     GOOGLE_APPLICATION_CREDENTIALS: str = ""
+    GOOGLE_CLOUD_API_KEY: str = ""
     REDIS_URL: str = ""
     NGROK_URL: str = ""
     OPENROUTER_API_KEY: str = ""

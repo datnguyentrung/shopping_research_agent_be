@@ -35,3 +35,11 @@ class CapturedData(BaseModel):
 class ProductList(BaseModel):
     model_config = ConfigDict(populate_by_name=True, alias_generator=to_camel)
     products: List[CapturedData]
+
+class RecommendRequest(BaseModel):
+    product_id: str
+    product_name: str
+    target_item: Optional[str] = None
+    # Nếu target_item = None -> Tìm đồ tương tự (Similar Items)
+    # Nếu target_item = "quần" / "giày" -> Tìm đồ phối chung (Cross-sell / Mix & Match)
+    limit: int = 10

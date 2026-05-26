@@ -1,9 +1,12 @@
+import asyncio
 import traceback
 
 from app.core.shopping_flow.phase_utils import search_and_prepare_stream, build_search_keyword_from_answers
 from app.core.shopping_flow.ui_chunks import build_interactive_product_chunk, build_questionnaire_chunk
 from app.memory.adk_state import ShoppingState
 from app.models.ui_chunks import A2UIChunk, MessageChunk
+from app.services.database import SessionLocal
+from app.services.style_scoring_service import StyleScoringService
 
 
 def _get_user_message_from_state(state: ShoppingState) -> str:
@@ -50,6 +53,15 @@ async def adk_questionnaire_node(state: ShoppingState):
             "attribute_id": state.get("current_attribute_id"),
             "selected_options": data,
         })
+
+        # Chạy ngầm việc update để không block luồng stream UI
+        if state.get("user_id"):
+            def _run_scoring_sync():
+                with SessionLocal() as db:
+                    StyleScoringService.update_user_style_score(db, state["user_id"], data)
+
+            # Đẩy vào thread pool
+            asyncio.create_task(asyncio.to_thread(_run_scoring_sync))
 
     if state.get("attributes"):
         next_attr = state["attributes"].pop(0)

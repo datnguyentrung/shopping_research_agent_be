@@ -23,7 +23,7 @@ def get_client_cloud():
     """
     return genai.Client(
         vertexai=True,
-        # project="shopping-research-419204",  # ID dự án lấy từ màn hình của ông
+        project="shopping-research-419204",  # ID dự án lấy từ màn hình của ông
         location="us-central1"               # Môi trường us-central1 hỗ trợ đầy đủ các dòng Gemini 3.1 và Imagen
     )
 

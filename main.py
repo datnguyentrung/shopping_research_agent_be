@@ -3,12 +3,12 @@ Shopping Research Agent API
 Main application entry point with FastAPI configuration.
 """
 import logging
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-
 
 from app.core.config import settings
 from app.api import chat_router, virtual_try_on_router, websocket_vto_router, conversation_router
@@ -23,6 +23,15 @@ logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
 )
 logger = logging.getLogger(__name__)
+
+if settings.GOOGLE_APPLICATION_CREDENTIALS:
+    if os.path.exists(settings.GOOGLE_APPLICATION_CREDENTIALS):
+        os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = settings.GOOGLE_APPLICATION_CREDENTIALS
+        print(f"✅ Đã cấu hình xác thực từ: {settings.GOOGLE_APPLICATION_CREDENTIALS}")
+    else:
+        logger.warning(f"⚠️ Cảnh báo: File credential không tồn tại tại: {settings.GOOGLE_APPLICATION_CREDENTIALS}")
+
+logger.debug(f"Đang sử dụng Credential từ: {os.environ.get('GOOGLE_APPLICATION_CREDENTIALS')}")
 
 
 @asynccontextmanager
@@ -83,10 +92,11 @@ app.add_middleware(
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 # Include routers
-app.include_router(chat_router)       # Endpoint chat hiện tại
-app.include_router(virtual_try_on_router)   # Endpoint research
+app.include_router(chat_router)  # Endpoint chat hiện tại
+app.include_router(virtual_try_on_router)  # Endpoint research
 app.include_router(websocket_vto_router)
 app.include_router(conversation_router)
+
 
 @app.get("/")
 async def root():
@@ -96,5 +106,6 @@ async def root():
 @app.get("/hello/{name}")
 async def say_hello(name: str):
     return {"message": f"Hello {name}"}
+
 
 logger.info("✅ Application initialized")
