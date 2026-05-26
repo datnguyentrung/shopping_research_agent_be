@@ -8,7 +8,7 @@ from app.repositories.base import BaseRepository
 from sqlalchemy.orm import Session
 
 from app.schema.product_schemas import RecommendRequest, CapturedData
-from app.services.vertex_search import perform_search
+from app.services.vertex_search import vertex_search
 
 
 class UserStyleRepository(BaseRepository[UserStyle]):
@@ -27,35 +27,36 @@ class UserStyleRepository(BaseRepository[UserStyle]):
             .all()
         )
 
-    async def get_personalized_recommendations(self, user_id: UUID, req: RecommendRequest) -> List[CapturedData]:
+    async def get_personalized_recommendations(
+            self, user_id: UUID, req: RecommendRequest
+    ) -> List[CapturedData]:
+        from app.services.search_service import run_parallel_searches  # tránh circular
+        from app.services.reranker_service import rank_products_with_llm_stream
+
         # 1. Lấy Top 3 styles
         top_styles = self.get_top_3_style_by_user_id(user_id)
 
-        # 2. Xây dựng chuỗi phong cách có trọng số
-        # Gợi ý: Dùng chính điểm số (score) để LLM hoặc Search Engine biết ưu tiên cái nào
-        style_context = ""
-        if top_styles:
-            # Tạo chuỗi: "minimalist (ưu tiên cao), streetwear, athleisure"
-            style_parts = [s.style_id for s in top_styles]
-            style_context = f"phong cách {' , '.join(style_parts)}"
-
-        # 3. Truy vấn Vertex AI (Semantic Query)
-        # Bằng cách đưa cả 3 vào, mô hình Vector Search sẽ tìm những sản phẩm
-        # nằm trong không gian giao thoa hoặc gần với 3 phong cách này nhất.
-        if req.target_item:
-            semantic_query = f"{req.target_item} {style_context} phối với {req.product_name}".strip()
-        else:
-            semantic_query = f"{req.product_name} theo {style_context}".strip()
-
-        # 3. Gọi trực tiếp Vertex AI Search
-        # Động cơ Vector Search của Vertex sẽ tự động hiểu ngữ nghĩa câu này
-        # và tìm ra các Vector gần nhất mà không cần bạn code thuật toán matching.
-        search_req = SearchRequest(
-            keyword=semantic_query,
-            category_filter=None  # Bạn có thể thêm filter danh mục nếu cần
+        # 2. Build semantic query
+        style_context = (
+            " ".join(s.style_id for s in top_styles) if top_styles else ""
         )
+        if req.target_item:
+            query = f"{req.target_item} {style_context} phối với {req.product_name}".strip()
+        else:
+            query = f"{req.product_name} theo phong cách {style_context}".strip()
 
-        raw_products = await perform_search(search_req)
+        # 3. Parallel search: Vertex + Serper (thay thế perform_search cũ)
+        raw_products = await run_parallel_searches(keyword_vi=query)
 
-        # Cắt lấy số lượng theo limit
-        return raw_products[:req.limit]
+        # 4. Rerank
+        ranked: list[CapturedData] = []
+        async for product in rank_products_with_llm_stream(
+                filtered_products=raw_products,
+                user_message=query,
+                answers=[{"selected_options": [s.style_id for s in top_styles]}],
+        ):
+            ranked.append(product)
+            if len(ranked) >= req.limit:
+                break
+
+        return ranked

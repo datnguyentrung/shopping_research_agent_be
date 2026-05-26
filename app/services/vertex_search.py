@@ -21,7 +21,7 @@ def parse_protobuf_data(data):
     else:
         return data
 
-async def perform_search(request: SearchRequest) -> List[CapturedData]:
+async def vertex_search(request: SearchRequest) -> List[CapturedData]:
     try:
         client = discoveryengine.SearchServiceAsyncClient()
 
@@ -31,12 +31,11 @@ async def perform_search(request: SearchRequest) -> List[CapturedData]:
 
         search_filter = request.category_filter if request.category_filter else None
 
-        search_req = discoveryengine.SearchRequest(
-            serving_config=serving_config,
-            query=search_keyword,
-            filter=search_filter,  # Truyền thẳng vào đây
-            page_size=50,
-        )
+        search_req = discoveryengine.SearchRequest()
+        search_req.serving_config = serving_config
+        search_req.query = search_keyword
+        search_req.filter = search_filter
+        search_req.page_size = 50
 
         response = await client.search(search_req)
 
@@ -83,5 +82,5 @@ async def perform_search(request: SearchRequest) -> List[CapturedData]:
 if __name__ == "__main__":
     # Thay category_filter thành None hoặc bỏ hẳn đi
     test_request = SearchRequest(keyword="áo sơ mi trắng", category_filter=None)
-    search_results = asyncio.run(perform_search(test_request))
+    search_results = asyncio.run(vertex_search(test_request))
     print(json.dumps(search_results, indent=2, ensure_ascii=False))

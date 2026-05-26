@@ -3,14 +3,14 @@
 import asyncio
 
 from app.services.serper_search import serper_search
-from app.services.vertex_search import perform_search
+from app.services.vertex_search import vertex_search
 from app.utils.trace_log import trace_plain, trace_print
 
 from app.schema.product_schemas import CapturedData
 from app.models.ui_chunks import SearchRequest
 
 
-# Import các hàm bạn đã có: perform_search (Vertex), classify_keyword_topk, serper_search...
+# Import các hàm bạn đã có: vertex_search (Vertex), classify_keyword_topk, serper_search...
 
 def _get_value(item, key: str):
     if isinstance(item, dict):
@@ -80,7 +80,7 @@ async def run_parallel_searches(
         category_filter=final_vertex_filter  # Đẩy nguyên chuỗi vào đây
     )
 
-    task_vertex = asyncio.create_task(perform_search(search_req))
+    task_vertex = asyncio.create_task(vertex_search(search_req))
 
     # Truyền cả min và max vào Serper
     task_serper = asyncio.create_task(serper_search(keyword_vi, min_price, max_price))

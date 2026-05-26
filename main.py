@@ -11,7 +11,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
 from app.core.config import settings
-from app.api import chat_router, virtual_try_on_router, websocket_vto_router, conversation_router
+from app.api import chat_router, virtual_try_on_router, websocket_vto_router, conversation_router, \
+    outfit_recommendation_router
 from app.services import redis_service
 
 # Import hàm khởi tạo model (điều chỉnh đường dẫn import cho khớp với project của bạn)
@@ -96,6 +97,7 @@ app.include_router(chat_router)  # Endpoint chat hiện tại
 app.include_router(virtual_try_on_router)  # Endpoint research
 app.include_router(websocket_vto_router)
 app.include_router(conversation_router)
+app.include_router(outfit_recommendation_router)
 
 
 @app.get("/")

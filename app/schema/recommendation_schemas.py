@@ -1,0 +1,19 @@
+from enum import Enum
+from typing import List
+from pydantic import BaseModel, ConfigDict
+from pydantic.alias_generators import to_camel
+
+from app.schema.product_schemas import CapturedData
+
+
+class ProductCategory(str, Enum):
+    UPPER_BODY = "Upper-body"
+    LOWER_BODY = "Lower-body"
+    DRESS = "Dress"
+
+
+class PersonalizedRecommendationResponse(BaseModel):
+    model_config = ConfigDict(populate_by_name=True, alias_generator=to_camel)
+
+    product_category: ProductCategory
+    products: List[CapturedData]
