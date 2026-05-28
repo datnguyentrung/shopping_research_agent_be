@@ -11,6 +11,10 @@ class VirtualTryOnSchema(Time):
 
     id: UUID
     product_path: str
+    product_name: str
+    product_image_url: str
+    product_price: float
     status: VirtualTryOnStatus
-    result_base64: str | None
+    image_url: str | None
     error: str | None
+    description: str | None

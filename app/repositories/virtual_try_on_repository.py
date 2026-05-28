@@ -2,6 +2,7 @@ from typing import Optional, List
 from uuid import UUID
 from sqlalchemy.orm import Session
 
+from app.entities import VirtualTryOn
 from app.entities.virtual_try_on import VirtualTryOn, VirtualTryOnStatus
 from app.repositories.base import BaseRepository, ModelType
 
@@ -16,8 +17,9 @@ class VirtualTryOnRepository(BaseRepository[VirtualTryOn]):
             self,
             user_id: UUID,  # Ép kiểu UUID cho chuẩn
             product_path: str,
+            product_name: str,
             status: VirtualTryOnStatus = VirtualTryOnStatus.PENDING,
-            result_base64: Optional[str] = None,
+            image_url: Optional[str] = None,
             error: Optional[str] = None
     ) -> VirtualTryOn:
 
@@ -25,8 +27,9 @@ class VirtualTryOnRepository(BaseRepository[VirtualTryOn]):
         db_obj = VirtualTryOn(
             user_id=user_id,
             product_path=product_path,
+            product_name=product_name,
             status=status,
-            result_base64=result_base64,
+            image_url=image_url,
             error=error
         )
 
@@ -44,14 +47,14 @@ class VirtualTryOnRepository(BaseRepository[VirtualTryOn]):
             self,
             try_on_id: UUID,
             status: VirtualTryOnStatus,
-            result_base64: Optional[str] = None,
+            image_url: Optional[str] = None,
             error: Optional[str] = None
     ) -> Optional[ModelType]:
         db_obj = self.get(try_on_id)
         if db_obj:
             db_obj.status = status
-            if result_base64:
-                db_obj.result_base64 = result_base64
+            if image_url:
+                db_obj.image_url = image_url
             if error:
                 db_obj.error = error
             self.db.commit()
@@ -61,5 +64,5 @@ class VirtualTryOnRepository(BaseRepository[VirtualTryOn]):
     def get_by_user_id(
             self,
             user_id: UUID,
-    ) -> List[VirtualTryOn]:  # Bỏ chữ 'type' đi
+    ) -> list[type[VirtualTryOn]]:  # Bỏ chữ 'type' đi
         return self.db.query(self.model).filter(self.model.user_id == user_id).all()

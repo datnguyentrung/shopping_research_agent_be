@@ -55,6 +55,7 @@ async def fire_vto_request(
     new_try_on_record = repo.create_try_on(
         user_id=current_user_id,
         product_path=product_url,
+        product_name=product_name,
         status=VirtualTryOnStatus.PENDING
     )
 
@@ -67,6 +68,7 @@ async def fire_vto_request(
     # 4. Giao việc cho Background Task chạy ngầm
     background_tasks.add_task(
         run_vto_background_task,
+        user_id=current_user_id,
         request_id=request_id,
         try_on_id=new_try_on_record.id,  # Truyền ID của DB xuống Task
         person_path=person_path,

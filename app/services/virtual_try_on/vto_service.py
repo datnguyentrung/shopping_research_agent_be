@@ -12,6 +12,7 @@ from app.entities.virtual_try_on import VirtualTryOnStatus
 from app.repositories.virtual_try_on_repository import VirtualTryOnRepository
 from app.services import redis_service
 from app.services.database import SessionLocal
+from app.services.supabase_storage_service import upload_base64_to_supabase
 from app.services.virtual_try_on.vto_ws_manager import vto_ws_manager
 from app.core.config import settings
 
@@ -36,6 +37,7 @@ def encode_image_to_base64(image_path: str) -> str:
 # BACKGROUND TASK: FLUX.2 KLEIN + VISION AGENT
 # ==========================================
 async def run_vto_background_task(
+        user_id: str,
         request_id: str,
         try_on_id: UUID,
         person_path: str,
@@ -106,6 +108,9 @@ async def run_vto_background_task(
         if not result_data_uri:
             raise ValueError("Cả hệ thống Gemini và Flux cứu cánh đều không thể trả về ảnh.")
 
+        folder = str(user_id) if user_id else "guests"
+        public_image_url = await upload_base64_to_supabase(folder, result_data_uri)
+
         # ==========================================
         # ĐỒNG BỘ KẾT QUẢ RA DATABASE & WS (GIỮ NGUYÊN)
         # ==========================================
@@ -114,7 +119,8 @@ async def run_vto_background_task(
             repo.update_status(
                 try_on_id=try_on_id,
                 status=VirtualTryOnStatus.COMPLETED,
-                result_base64=result_data_uri
+                # Thay cục Base64 nặng nề bằng URL nhẹ hều
+                image_url=public_image_url
             )
         logger.info(f"[✅ Hoàn tất DB] Trạng thái COMPLETED cho try_on_id: {try_on_id}")
 
@@ -122,7 +128,8 @@ async def run_vto_background_task(
             request_id=request_id,
             updates={
                 "status": "completed",
-                "result_url": result_data_uri
+                # Truyền URL cho WebSocket bắn về Frontend
+                "result_url": public_image_url
             }
         )
         await vto_ws_manager.send_vto_result(request_id, updated_data)

@@ -9,7 +9,7 @@ from app.schema.product_schemas import CapturedData
 class ProductCategory(str, Enum):
     UPPER_BODY = "Upper-body"
     LOWER_BODY = "Lower-body"
-    DRESS = "Dress"
+    DRESS = "Full-body"
 
 
 class PersonalizedRecommendationResponse(BaseModel):
