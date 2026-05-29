@@ -7,7 +7,7 @@ from app.memory.adk_state import ShoppingState
 from app.models.ui_chunks import MessageChunk
 from app.repositories.category_attribute_repository import CategoryAttributeRepository
 from app.repositories.category_repository import CategoryRepository
-from app.services.database import SessionLocal
+from app.core.database import SessionLocal
 from app.services.reranker_service import rank_products_with_llm_stream
 from app.services.search_service import run_parallel_searches
 from app.utils.trace_log import trace_print

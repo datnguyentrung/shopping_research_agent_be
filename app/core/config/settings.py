@@ -1,7 +1,7 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import Optional
 
-ENV_FILE = r'D:\Code\Python\Shopping_Research_Agent\.env'
+ENV_FILE = r'D:\Thực tập MB\Shopping_Research_Agent_V1_3\.env'
 
 
 class Settings(BaseSettings):
@@ -42,6 +42,12 @@ class Settings(BaseSettings):
     SUPABASE_JWT_SECRET: str = ""  # JWT Secret từ Supabase Dashboard > Settings > API
     SUPABASE_URL: str = ""  # URL dự án Supabase của bạn, ví dụ: https://your-project-id.supabase.co
     SUPABASE_SERVICE_KEY: str = ""
+
+    # --- Neo4j AuraDB ---
+    NEO4J_URI: str = ""
+    NEO4J_USERNAME: str = ""
+    NEO4J_PASSWORD: str = ""
+    NEO4J_DATABASE: str = ""
 
     model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore")
 

@@ -1,17 +1,15 @@
 
 from __future__ import annotations
 
-from typing import List, Set, Optional
+from typing import List
 from sqlalchemy import select, func
-from sqlalchemy.orm import aliased
 
 from sqlalchemy.orm import Session
 
 from app.entities.attribute import Attribute
-from app.entities.category import Category
 from app.entities.category_attribute import CategoryAttribute
 from app.repositories.base import BaseRepository
-from app.services.database import SessionLocal
+from app.core.database import SessionLocal
 
 
 class CategoryAttributeRepository(BaseRepository[CategoryAttribute]):

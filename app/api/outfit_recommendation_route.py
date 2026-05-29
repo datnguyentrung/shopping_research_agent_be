@@ -45,7 +45,7 @@ async def recommend_outfit(
 
     - **Có `product_image_url` hoặc `product_name`:**
       Vision Agent phân tích category → tìm đồ *phối*.
-      Upper-body → Lower-body | Lower-body → Upper-body | Dress → cả 2.
+      Upper-body → Lower-body | Lower-body → Upper-body | Full-body → cả 2.
 
     - **Không có sản phẩm:**
       Tìm cả Upper-body và Lower-body dựa trên style của người dùng (chạy song song).

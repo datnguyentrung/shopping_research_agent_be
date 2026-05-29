@@ -10,10 +10,9 @@ from uuid import UUID
 import jwt  # Sử dụng PyJWT công thức chuẩn
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
-from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.services.database import SessionLocal
+from app.core.database import SessionLocal
 
 logger = logging.getLogger(__name__)
 

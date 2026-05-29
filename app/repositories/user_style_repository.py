@@ -2,13 +2,15 @@ from typing import List
 from uuid import UUID
 
 from app.entities.user_style import UserStyle
-from app.models.ui_chunks import SearchRequest
 from app.repositories.base import BaseRepository
 
 from sqlalchemy.orm import Session
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import func
 
 from app.schema.product_schemas import RecommendRequest, CapturedData
-from app.services.vertex_search import vertex_search
+from app.services.search_service import run_parallel_searches  # tránh circular
+from app.services.reranker_service import rank_products_with_llm_stream
 
 
 class UserStyleRepository(BaseRepository[UserStyle]):
@@ -30,8 +32,6 @@ class UserStyleRepository(BaseRepository[UserStyle]):
     async def get_personalized_recommendations(
             self, user_id: UUID, req: RecommendRequest
     ) -> List[CapturedData]:
-        from app.services.search_service import run_parallel_searches  # tránh circular
-        from app.services.reranker_service import rank_products_with_llm_stream
 
         # 1. Lấy Top 3 styles
         top_styles = self.get_top_3_style_by_user_id(user_id)
@@ -60,3 +60,38 @@ class UserStyleRepository(BaseRepository[UserStyle]):
                 break
 
         return ranked
+
+    def bulk_upsert_scores(self, user_id: UUID, styles_to_update: dict[str, float]) -> None:
+        """
+        Thực hiện Bulk Upsert (Cập nhật hàng loạt) điểm phong cách của người dùng.
+        Chỉ tốn đúng 1 I/O Database.
+        """
+        if not styles_to_update:
+            return
+
+        # 1. Chuẩn bị mảng dictionary để insert hàng loạt
+        values_to_insert = [
+            {
+                "user_id": user_id,
+                "style_id": style_id,
+                "score": score
+            }
+            for style_id, score in styles_to_update.items()
+        ]
+
+        # 2. Xây dựng lệnh Insert cho PostgreSQL
+        stmt = insert(self.model).values(values_to_insert)
+
+        # 3. Định nghĩa logic ON CONFLICT DO UPDATE
+        stmt = stmt.on_conflict_do_update(
+            index_elements=['user_id', 'style_id'],
+            set_={
+                # Điểm mới = Điểm cũ + Điểm cộng thêm (từ excluded)
+                'score': self.model.score + stmt.excluded.score,
+                'updated_at': func.now()
+            }
+        )
+
+        # 4. Thực thi và lưu
+        self.db.execute(stmt)
+        self.db.commit()

@@ -13,6 +13,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from app.core.config import settings
 from app.api import chat_router, virtual_try_on_router, websocket_vto_router, conversation_router, \
     outfit_recommendation_router
+from app.core.neo4j_client import Neo4jClient
 from app.services import redis_service
 
 # Import hàm khởi tạo model (điều chỉnh đường dẫn import cho khớp với project của bạn)
@@ -60,14 +61,28 @@ async def lifespan(app: FastAPI):
         logger.error(f"❌ Redis connection failed: {str(e)}")
         raise e
 
-    # LỖI 2 ĐÃ SỬA: Đã xóa hoàn toàn khối try-except của WebSocket Manager
-    # Vì vto_ws_manager không cần khởi tạo lúc startup server!
+        # KHỐI KHỞI TẠO NEO4J ĐƯỢC THÊM VÀO ĐÂY
+    try:
+        logger.info("⏳ Connecting to Neo4j...")
+        Neo4jClient.connect()
+        logger.info("✅ Neo4j connected successfully!")
+    except Exception as e:
+        logger.error(f"❌ Neo4j connection failed: {str(e)}")
+        raise e
 
     logger.info("✨ API is ready to serve requests")
 
     yield  # Ứng dụng hoạt động tại điểm này
 
     logger.info("🛑 Shutting down Shopping Research Agent API...")
+
+    try:
+        logger.info("⏳ Closing Neo4j connection...")
+        Neo4jClient.close_driver()
+        logger.info("✅ Neo4j connection closed successfully")
+    except Exception as e:
+        logger.error(f"❌ Error closing Neo4j: {str(e)}")
+
     logger.info("✅ Shutdown completed")
 
 

@@ -1,16 +1,17 @@
 import asyncio
 import logging
 import os
-from typing import Optional, List
+from typing import Optional
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
 from app.entities.user_style import UserStyle
 from app.repositories.user_style_repository import UserStyleRepository
+from app.services.graph_service import get_outfit_pairing_logic
+from app.services.lite_llm.generate_optimized_search_query_service import analyze_and_formulate_query
 from app.services.search_service import run_parallel_searches
 from app.services.reranker_service import rank_products_with_llm_stream
-from app.services.lite_llm.garment_analyzer_service import generate_dynamic_garment_des, analyze_person_image
 from app.schema.product_schemas import CapturedData
 from app.schema.recommendation_schemas import (
     PersonalizedRecommendationResponse,
@@ -27,111 +28,54 @@ logger = logging.getLogger(__name__)
 MIN_PRODUCTS = 5
 MAX_PRODUCTS = 10
 
-# Base Vietnamese search keywords theo từng category
-_BASE_KEYWORDS: dict[str, list[str]] = {
-    "Upper-body": [
-        "áo thun", "áo sơ mi", "áo khoác", "áo len", "áo hoodie",
-        "áo sweater", "áo polo", "áo blouse",
-    ],
-    "Lower-body": [
-        "quần jean", "quần âu", "quần short", "quần jogger",
-        "quần legging", "quần kaki", "chân váy",
-    ],
-    "Dress": [
-        "váy đầm", "đầm liền thân", "jumpsuit", "váy dài", "váy midi",
-    ],
+_CATEGORY_HINTS: dict[str, set[str]] = {
+    "Full-body": {
+        "váy", "đầm", "dress", "jumpsuit", "romper", "gown", "midi", "maxi"
+    },
+    "Lower-body": {
+        "quần", "pants", "jeans", "shorts", "skirt", "trousers",
+        "legging", "jogger", "kaki", "short", "âu", "jean"
+    },
+    "Upper-body": {
+        "áo", "shirt", "jacket", "coat", "bomber", "hoodie",
+        "sweater", "blouse", "polo", "vest", "cardigan", "khoác",
+        "thun", "sơ mi", "len", "tee", "top"
+    }
 }
 
-# Vocabulary mở rộng cho từng style → dùng để enrich query
-_STYLE_TERMS: dict[str, str] = {
-    "minimalist":   "basic tối giản trơn đơn giản",
-    "vintage":      "vintage cổ điển retro",
-    "office_wear":  "công sở lịch sự formal thanh lịch",
-    "streetwear":   "streetwear cá tính oversize",
-    "bohemian":     "boho rộng rãi tự do",
-    "athleisure":   "thể thao sporty năng động",
-    "dark_academia": "học thuật preppy kẻ sọc",
-    "cyberpunk":    "cá tính độc đáo futuristic",
-}
 
-# Nếu detect được category của sản phẩm → tìm complementary
-_COMPLEMENT_MAP: dict[str, list[str]] = {
-    "Upper-body": ["Lower-body"],
-    "Lower-body": ["Upper-body"],
-    "Dress":      ["Upper-body", "Lower-body"],   # Dress → gợi ý cả 2 để mix
-}
+def _filter_by_category(products: list, target_category: str) -> list:
+    """
+    Loại bỏ sản phẩm rõ ràng KHÔNG thuộc target_category.
+    Nếu không đoán được category (None) → giữ lại để tránh false negative.
+    """
+    filtered = []
+    for prod in products:
+        p_dict = prod.model_dump(by_alias=False) if hasattr(prod, "model_dump") else prod
+        name = p_dict.get("name", "")
+        guessed = _infer_product_category(name)
 
-# Từ khóa heuristic để nhận dạng category từ product_name
-_UPPER_HINTS = [
-    "áo", "shirt", "jacket", "coat", "blouse", "top", "sweater",
-    "hoodie", "tee", "polo", "vest", "cardigan",
-]
-_LOWER_HINTS = [
-    "quần", "pants", "jeans", "shorts", "skirt", "trousers",
-    "legging", "jogger", "kaki",
-]
-_FULL_HINTS = [
-    "váy", "đầm", "dress", "jumpsuit", "romper", "gown",
-]
+        # Chỉ loại bỏ khi CHẮC CHẮN sai category
+        if guessed is not None and guessed != target_category:
+            continue
+        filtered.append(prod)
 
+    return filtered
 
 # ─────────────────────────────────────────────
 # HELPERS
 # ─────────────────────────────────────────────
 
-def _infer_category_from_name(name: str) -> Optional[str]:
+def _infer_product_category(name: str) -> Optional[str]:
     """Xác định category từ tên sản phẩm bằng heuristic."""
     n = name.lower()
-    if any(kw in n for kw in _FULL_HINTS):
-        return "Dress"
-    if any(kw in n for kw in _UPPER_HINTS):
-        return "Upper-body"
-    if any(kw in n for kw in _LOWER_HINTS):
+    if any(kw in n for kw in _CATEGORY_HINTS["Full-body"]):
+        return "Full-body"
+    if any(kw in n for kw in _CATEGORY_HINTS["Lower-body"]):
         return "Lower-body"
+    if any(kw in n for kw in _CATEGORY_HINTS["Upper-body"]):
+        return "Upper-body"
     return None
-
-
-def _build_search_query(
-    category: str,
-    top_styles: list[UserStyle],
-    product_context: str = "",
-    person_context: str = "",   # THÊM
-) -> str:
-    """
-    Ghép query tìm kiếm:
-      <base_keyword> <style_term_1> <style_term_2> [product_context]
-
-    VD: "áo thun basic tối giản phối với quần jean xanh"
-    """
-    base = _BASE_KEYWORDS.get(category, ["thời trang"])[0]
-    style_terms = [
-        _STYLE_TERMS.get(s.style_id, "").split()[0]
-        for s in top_styles[:2]
-        if _STYLE_TERMS.get(s.style_id)
-    ]
-    parts = [base] + style_terms
-    if person_context:
-        parts.append(person_context)  # "slim minimalist"
-    if product_context:
-        parts.append(f"phối với {product_context}")
-    return " ".join(parts).strip()
-
-
-def _build_user_message(
-    category: str,
-    top_styles: list,
-    product_context: str = "",
-    person_context: str = "",  # ← THÊM
-) -> str:
-    style_label = ", ".join(s.style_id for s in top_styles[:2]) or "thời trang đa năng"
-    base = {"Upper-body": "áo", "Lower-body": "quần", "Dress": "váy đầm"}.get(category, "trang phục")
-    msg = f"Gợi ý {base} phong cách {style_label}"
-    if person_context:
-        msg += f" phù hợp vóc dáng {person_context}"  # "phù hợp vóc dáng slim minimalist"
-    if product_context:
-        msg += f", phối với {product_context}"
-    return msg
-
 
 # ─────────────────────────────────────────────
 # CORE: search + rerank cho một category
@@ -142,6 +86,7 @@ async def _fetch_ranked_products(
     user_message: str,
     style_answers: list,
     trace_id: str,
+    target_category: str | None = None,
 ) -> list[CapturedData]:
     """
     1. run_parallel_searches  (Vertex + Serper)
@@ -158,6 +103,10 @@ async def _fetch_ranked_products(
     if not raw:
         logger.warning("[PersonalizedRec] No raw products for query: %s", query)
         return []
+
+    if target_category:
+        raw = _filter_by_category(raw, target_category)
+        logger.info("[PersonalizedRec] After category filter: %d products remain", len(raw))
 
     logger.info("[PersonalizedRec] raw=%d products from parallel search", len(raw))
 
@@ -199,7 +148,6 @@ async def _fetch_ranked_products(
 # ─────────────────────────────────────────────
 # PUBLIC API
 # ─────────────────────────────────────────────
-
 async def get_personalized_outfit_recommendations(
     db: Session,
     user_id: UUID,
@@ -209,114 +157,82 @@ async def get_personalized_outfit_recommendations(
     trace_id: str = "personalized",
 ) -> list[PersonalizedRecommendationResponse]:
 
-    # ── STEP 1: Style + Person analysis (song song để giảm latency) ──
+    # ── STEP 1: Lấy Top Styles ──
     repo = UserStyleRepository(db)
-    top_styles_task = asyncio.create_task(
-        asyncio.to_thread(repo.get_top_3_style_by_user_id, user_id)
-    )
-    person_attrs_task = asyncio.create_task(analyze_person_image(user_image_path))
+    top_styles = repo.get_top_3_style_by_user_id(user_id)
+    style_names = [s.style_id for s in top_styles]
 
-    top_styles, person_attrs = await asyncio.gather(
-        top_styles_task, person_attrs_task, return_exceptions=True
-    )
+    # [NEW] Gọi Neo4j để lấy bộ luật phối đồ
+    from app.services.graph_service import get_outfit_pairing_logic
+    graph_knowledge = get_outfit_pairing_logic(style_names, limit=2)
+    logger.info(f"[PersonalizedRec] GraphRAG extracted pairs: {graph_knowledge}")
 
-    if isinstance(top_styles, Exception):
-        logger.warning("[PersonalizedRec] Failed to get styles: %s", top_styles)
-        top_styles = []
-    if isinstance(person_attrs, Exception):
-        logger.warning("[PersonalizedRec] Failed to analyze person: %s", person_attrs)
-        person_attrs = {}
-
-    logger.info("[PersonalizedRec] user=%s styles=%s person=%s",
-                user_id, [s.style_id for s in top_styles], person_attrs)
-
-    # Build style_answers cho reranker
-    style_answers = []
-    if top_styles:
-        style_answers.append({"selected_options": [s.style_id for s in top_styles]})
-    if person_attrs:
-        style_answers.append({"selected_options": [
-            f"vóc dáng {person_attrs.get('body_type', '')}",
-            f"tông da {person_attrs.get('skin_tone', '')}",
-        ]})
-
-    # Build person_context string để enrich query
-    person_context = " ".join(filter(None, [
-        person_attrs.get("body_type"),
-        person_attrs.get("current_style"),
-    ])) if person_attrs else ""
-
-    # ── STEP 2: Xác định category sản phẩm (nếu có) ──
-    detected_category: Optional[str] = None
-    product_temp_path: Optional[str] = None
+    # ── STEP 2: Tải ảnh sản phẩm (nếu có) ──
+    product_temp_path = None
     is_temp = False
+    if product_image_url and product_image_url.startswith("http"):
+        product_temp_path = await download_image_from_url(product_image_url)
+        is_temp = True
+    elif product_image_url and os.path.isfile(product_image_url):
+        product_temp_path = product_image_url
 
+    # ── STEP 3: Gọi ALL-IN-ONE VISION AGENT ──
     try:
-        if product_image_url:
-            if product_image_url.startswith("http"):
-                try:
-                    product_temp_path = await download_image_from_url(product_image_url)
-                    is_temp = True
-                except Exception as e:
-                    logger.warning(
-                        f"[PersonalizedRec] ⚠ Không thể tải ảnh ({e}). Bỏ qua Vision, chuyển sang Heuristic.")
-                    product_temp_path = None  # Đánh dấu là không có ảnh hợp lệ
-            else:
-                # Nếu truyền link local thì kiểm tra file có tồn tại không
-                if os.path.isfile(product_image_url):
-                    product_temp_path = product_image_url
-                else:
-                    product_temp_path = None
-
-            # 2. Quyết định luồng xử lý
-            if product_temp_path:
-                # Trường hợp tải ảnh THÀNH CÔNG -> Gọi Vision AI
-                _, detected_category = await generate_dynamic_garment_des(
-                    garment_image_path=product_temp_path,
-                    product_name=product_name or "clothing item",
-                )
-                logger.info("[PersonalizedRec] ✓ Vision category: %s", detected_category)
-            else:
-                # Trường hợp tải ảnh THẤT BẠI -> Gọi Heuristic bằng text
-                fallback_text = product_name or product_image_url
-                detected_category = _infer_category_from_name(fallback_text)
-                logger.info("[PersonalizedRec] ⚠ Heuristic fallback category: %s", detected_category)
-
-
-        elif product_name:
-            # Không có URL, chỉ có Tên sản phẩm
-            detected_category = _infer_category_from_name(product_name)
-            logger.info("[PersonalizedRec] ✓ Heuristic category: %s", detected_category)
-
+        ai_analysis = await analyze_and_formulate_query(
+            person_image_path=user_image_path,
+            garment_image_path=product_temp_path,
+            product_name=product_name,
+            top_styles=style_names,
+            graph_knowledge=graph_knowledge  # [NEW] Bơm Graph data vào LLM
+        )
     finally:
         if is_temp and product_temp_path and os.path.exists(product_temp_path):
             os.remove(product_temp_path)
 
-    # ── STEP 3: Build & run searches ──
+    detected_category = ai_analysis.get("garment_category")
+    if detected_category == "Unknown":
+        detected_category = _infer_product_category(product_name or "")
+
+    person_context = f"{ai_analysis.get('person_body_type', '')} {ai_analysis.get('person_skin_tone', '')}".strip()
+
+    # [NEW] Lấy lý do Graph để đưa vào Reranker
+    graph_reasoning = ai_analysis.get("graph_reasoning", "")
+
+    # ── STEP 4: Build & run searches ──
+    style_answers = [{"selected_options": style_names}] if style_names else []
     responses: list[PersonalizedRecommendationResponse] = []
 
-    def make_task(cat: str, product_context: str = "") -> asyncio.Task:
+    def make_task(cat: str, search_query: str) -> asyncio.Task:
+        shape_text = f" phù hợp với dáng {person_context}" if person_context else ""
+        product_text = f" phối cùng {product_name}" if product_name else " để hoàn thiện set đồ"
+
+        # [MODIFIED] Tiêm lý do Graph vào user_message để Agent Reranker có căn cứ chấm điểm
+        user_message = f"Gợi ý {cat}{shape_text},{product_text}."
+        if graph_reasoning:
+            user_message += f" LÝ DO TỪ KNOWLEDGE GRAPH: {graph_reasoning}"
+
         return asyncio.create_task(
             _fetch_ranked_products(
-                query=_build_search_query(cat, top_styles, product_context, person_context),  # ← TRUYỀN VÀO ĐÂY
-                user_message=_build_user_message(cat, top_styles, product_context, person_context),  # ← VÀ ĐÂY
+                query=search_query,
+                user_message=user_message,
                 style_answers=style_answers,
                 trace_id=f"{trace_id}_{cat.lower().replace('-', '_')}",
+                target_category=cat,
             )
         )
 
-    if detected_category:
-        # CASE A: tìm đồ phối
-        complement_cats = _COMPLEMENT_MAP.get(detected_category, ["Lower-body"])
-        product_context = product_name or detected_category
-        tasks = {cat: make_task(cat, product_context) for cat in complement_cats}
+    tasks = {}
+    if detected_category == "Upper-body":
+        query = ai_analysis.get("search_query_lower", "quần thời trang")
+        tasks["Lower-body"] = make_task("Lower-body", query)
+
+    elif detected_category == "Lower-body":
+        query = ai_analysis.get("search_query_upper", "áo thời trang")
+        tasks["Upper-body"] = make_task("Upper-body", query)
+
     else:
-        # CASE B: không có sản phẩm → tìm upper + lower
-        logger.info("[PersonalizedRec] No product → searching Upper + Lower in parallel")
-        tasks = {
-            "Upper-body": make_task("Upper-body"),
-            "Lower-body": make_task("Lower-body"),
-        }
+        tasks["Upper-body"] = make_task("Upper-body", ai_analysis.get("search_query_upper", "áo thời trang"))
+        tasks["Lower-body"] = make_task("Lower-body", ai_analysis.get("search_query_lower", "quần thời trang"))
 
     results = await asyncio.gather(*tasks.values(), return_exceptions=True)
 

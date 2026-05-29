@@ -9,7 +9,7 @@ from app.memory.adk_state import ShoppingState
 from app.repositories.conversation_repository import ConversationRepository
 from app.repositories.message_repository import MessageRepository
 from app.services import redis_service
-from app.services.database import SessionLocal
+from app.core.database import SessionLocal
 from app.utils.time_to_live_utils import random_one_day, random_one_week
 
 

@@ -1,8 +1,13 @@
 import traceback
+import asyncio  # [NEW] Import asyncio để chạy task ngầm
+
+# [NEW] Import DB Session và Service chấm điểm
+from app.core.database import SessionLocal
+from app.services.style_scoring_service import StyleScoringService
+
 from app.core.shopping_flow.ui_chunks import build_interactive_product_chunk
 from app.core.shopping_flow.final_summary import generate_final_summary_with_llm
 from app.memory.adk_state import ShoppingState
-
 from app.models.ui_chunks import A2UIChunk, MessageChunk
 from app.services.lite_llm.analyze_dislike_reason_service import analyze_dislike_reason
 
@@ -45,12 +50,10 @@ def _build_new_keyword(state: ShoppingState, preferred_keywords: list[str]) -> s
 
 
 async def adk_product_swipe_node(state: ShoppingState):
-    # -> FIX 1: Trích xuất action, data, và session_id từ State
     action = state.get("hidden_action")
     data = state.get("hidden_payload")
     session_id = state.get("session_id", "unknown")
 
-    # -> FIX 2: Báo cáo State trước khi return sớm
     if action != "PRODUCT_FEEDBACK":
         yield {"state_update": state}
         return
@@ -58,8 +61,27 @@ async def adk_product_swipe_node(state: ShoppingState):
     try:
         if isinstance(data, dict):
             decision = data.get("decision", "").lower()
+
+            # Lấy thông tin sản phẩm để trích xuất từ khóa tính điểm
+            target_product = data.get("product", {})
+            product_name = target_product.get("name", "") if isinstance(target_product, dict) else getattr(
+                target_product, "name", "")
+            user_id = state.get("user_id")
+
             if decision == "like":
                 state["whitelist"].append(data)
+
+                # ── [NEW] ĐIỂM CỘNG (+1.0) KHI KHÁCH LIKE ──
+                if user_id and product_name:
+                    def _run_like_scoring():
+                        with SessionLocal() as db:
+                            # Dùng chính tên sản phẩm làm từ khóa, Service sẽ tự quét map ra Style tương ứng
+                            StyleScoringService.update_user_style_score(
+                                db=db, user_id=user_id, selected_options=[product_name], weight=1.0
+                            )
+
+                    asyncio.create_task(asyncio.to_thread(_run_like_scoring))
+
                 # ── 2% ── Ghi nhận lựa chọn "thích"
                 yield A2UIChunk(
                     a2ui={
@@ -74,6 +96,17 @@ async def adk_product_swipe_node(state: ShoppingState):
                 state["blacklist"].append(data)
                 reason = data.get("reason", "")
                 rejected_product = data.get("product", {})
+
+                # ── [NEW] ĐIỂM TRỪ (-1.0) KHI KHÁCH DISLIKE DO LỖI STYLE ──
+                # Chỉ phạt trừ điểm phong cách nếu khách thực sự không thích phong cách đó.
+                if user_id and product_name and reason == "Không hợp phong cách":
+                    def _run_dislike_scoring():
+                        with SessionLocal() as db:
+                            StyleScoringService.update_user_style_score(
+                                db=db, user_id=user_id, selected_options=[product_name], weight=-1.0
+                            )
+
+                    asyncio.create_task(asyncio.to_thread(_run_dislike_scoring))
 
                 if reason and state.get("pending_products"):
                     original_count = len(state["pending_products"])
@@ -178,8 +211,9 @@ async def adk_product_swipe_node(state: ShoppingState):
                         if needs_research and preferred_keywords:
                             # ── 22% ── Bắt đầu tìm kiếm lại
                             yield A2UIChunk(a2ui={"type": "a2ui_processing_status",
-                                                  "data": {"statusText": f"🔄 Tiêu chí thay đổi: '{preferred_keywords[0]}'. Tìm kiếm lại...",
-                                                           "progressPercent": 22}})
+                                                  "data": {
+                                                      "statusText": f"🔄 Tiêu chí thay đổi: '{preferred_keywords[0]}'. Tìm kiếm lại...",
+                                                      "progressPercent": 22}})
 
                             new_keyword = _build_new_keyword(state, preferred_keywords)
                             state["vi_keyword"] = new_keyword
@@ -188,8 +222,9 @@ async def adk_product_swipe_node(state: ShoppingState):
 
                             # ── 38% ── Gọi API song song với từ khóa mới
                             yield A2UIChunk(a2ui={"type": "a2ui_processing_status",
-                                                  "data": {"statusText": f"🔍 Lục lọi kho hàng với tiêu chí mới: '{new_keyword}'...",
-                                                           "progressPercent": 38}})
+                                                  "data": {
+                                                      "statusText": f"🔍 Lục lọi kho hàng với tiêu chí mới: '{new_keyword}'...",
+                                                      "progressPercent": 38}})
 
                             new_raw, new_ranked_stream = await search_and_prepare_stream(
                                 final_search_keyword=new_keyword,
@@ -220,8 +255,9 @@ async def adk_product_swipe_node(state: ShoppingState):
                                 if prod_count % 3 == 0:
                                     progress = min(78, 52 + (prod_count // 3))
                                     yield A2UIChunk(a2ui={"type": "a2ui_processing_status",
-                                                          "data": {"statusText": f"📦 Đã sắp xếp {prod_count} sản phẩm...",
-                                                                   "progressPercent": progress}})
+                                                          "data": {
+                                                              "statusText": f"📦 Đã sắp xếp {prod_count} sản phẩm...",
+                                                              "progressPercent": progress}})
 
                             state["pending_products"] = new_pending
                             filtered_products = new_pending
@@ -263,7 +299,6 @@ async def adk_product_swipe_node(state: ShoppingState):
                     content="Có vẻ bạn chưa ưng ý sản phẩm nào trong lô này. Hãy thử ấn Bắt đầu mới và mô tả lại nhu cầu cụ thể hơn nhé!")
                 yield A2UIChunk(a2ui={"type": "a2ui_done", "data": {}})
 
-                # -> FIX 3: Gắn phase = DONE
                 state["phase"] = "DONE"
                 yield {"state_update": state}
                 return
@@ -299,7 +334,6 @@ async def adk_product_swipe_node(state: ShoppingState):
                 progress_offset=62,
             )
 
-            # ---> SỬA LẠI VÒNG LẶP NÀY <---
             full_summary_text = ""
             async for chunk in final_chunks:
                 # Nếu chunk là text (MessageChunk), cộng dồn vào chuỗi
@@ -316,7 +350,6 @@ async def adk_product_swipe_node(state: ShoppingState):
                     "role": "assistant",
                     "content": full_summary_text.strip()
                 })
-            # --------------------------------
 
             # ── 88% ── Hoàn thiện chi tiết
             yield A2UIChunk(a2ui={"type": "a2ui_processing_status",
@@ -355,5 +388,4 @@ async def adk_product_swipe_node(state: ShoppingState):
         yield MessageChunk(content="Đã có lỗi xảy ra trong quá trình lọc sản phẩm.")
         state["phase"] = "ERROR"
 
-    # -> FIX: Chốt State cuối cùng
     yield {"state_update": state}

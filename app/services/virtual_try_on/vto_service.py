@@ -1,24 +1,21 @@
-import mimetypes
 import os
 import base64
 import asyncio
 import logging
 from uuid import UUID
 
-from google.genai import types
 from openai import OpenAI
 
 from app.entities.virtual_try_on import VirtualTryOnStatus
 from app.repositories.virtual_try_on_repository import VirtualTryOnRepository
 from app.services import redis_service
-from app.services.database import SessionLocal
+from app.core.database import SessionLocal
 from app.services.supabase_storage_service import upload_base64_to_supabase
 from app.services.virtual_try_on.vto_ws_manager import vto_ws_manager
 from app.core.config import settings
 
 # ---> THÊM IMPORT HÀM VISION AGENT CỦA BẠN VÀO ĐÂY <---
 from app.services.lite_llm.garment_analyzer_service import generate_dynamic_garment_des
-from app.utils.fallback_service import generate_image_with_fallback_async
 
 logger = logging.getLogger(__name__)
 

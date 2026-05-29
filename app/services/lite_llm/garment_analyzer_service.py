@@ -98,29 +98,3 @@ async def generate_dynamic_garment_des(garment_image_path: str, product_name: st
 
     # Trả về cả prompt để đưa cho IDM-VTON và category để quyết định luồng
     return prompt_result, attrs_dict.get('category', 'Upper-body')
-
-async def analyze_person_image(person_image_path: str) -> dict:
-    """Phân tích ảnh người dùng: vóc dáng, tông màu da, phong cách hiện tại."""
-    try:
-        with open(person_image_path, "rb") as f:
-            img_bytes = f.read()
-    except Exception:
-        return {}
-
-    attrs_dict = await generate_garment_properties(
-        think_level=ThinkingLevel.LOW,
-        prompts="""Analyze this person's photo and extract:
-            - body_type: slim/athletic/curvy/plus-size/petite
-            - skin_tone: fair/light/medium/tan/dark
-            - current_style: describe what they're currently wearing in 1-2 words
-            - height_impression: tall/average/short (from proportions)
-            Return ONLY JSON, no explanation.""",
-        properties={
-            "body_type":          Schema(type=Type.STRING),
-            "skin_tone":          Schema(type=Type.STRING),
-            "current_style":      Schema(type=Type.STRING),
-            "height_impression":  Schema(type=Type.STRING),
-        },
-        image_bytes=img_bytes,
-    )
-    return attrs_dict
