@@ -3,6 +3,7 @@ import asyncio  # [NEW] Import asyncio để chạy task ngầm
 
 # [NEW] Import DB Session và Service chấm điểm
 from app.core.database import SessionLocal
+from app.services.graph.graph_tracking_service import GraphTrackingService
 from app.services.style_scoring_service import StyleScoringService
 
 from app.core.shopping_flow.ui_chunks import build_interactive_product_chunk
@@ -79,7 +80,7 @@ async def adk_product_swipe_node(state: ShoppingState):
                             StyleScoringService.update_user_style_score(
                                 db=db, user_id=user_id, selected_options=[product_name], weight=1.0
                             )
-
+                        GraphTrackingService.log_swipe_action(user_id=user_id, product_name=product_name, action="like")
                     asyncio.create_task(asyncio.to_thread(_run_like_scoring))
 
                 # ── 2% ── Ghi nhận lựa chọn "thích"
@@ -99,13 +100,13 @@ async def adk_product_swipe_node(state: ShoppingState):
 
                 # ── [NEW] ĐIỂM TRỪ (-1.0) KHI KHÁCH DISLIKE DO LỖI STYLE ──
                 # Chỉ phạt trừ điểm phong cách nếu khách thực sự không thích phong cách đó.
-                if user_id and product_name and reason == "Không hợp phong cách":
+                if user_id and product_name and reason:
                     def _run_dislike_scoring():
                         with SessionLocal() as db:
                             StyleScoringService.update_user_style_score(
                                 db=db, user_id=user_id, selected_options=[product_name], weight=-1.0
                             )
-
+                        GraphTrackingService.log_swipe_action(user_id=user_id, product_name=product_name, action="dislike",reason=reason)
                     asyncio.create_task(asyncio.to_thread(_run_dislike_scoring))
 
                 if reason and state.get("pending_products"):

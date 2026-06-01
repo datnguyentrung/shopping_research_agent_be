@@ -54,7 +54,9 @@ async def stream_chat(
     current_user: Optional[UUID] = Depends(get_current_user_optional),
 ) -> EventSourceResponse:
     async def _event_generator():
-        trace_id = payload.sessionId or f"anonymous-{id(payload)}"
+        trace_id = payload.sessionId or (
+            str(current_user) if current_user else f"guest-{id(payload)}"
+        )
         start_time = time.perf_counter()
         received_count = 0
         sent_count = 0

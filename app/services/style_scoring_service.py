@@ -6,7 +6,6 @@ from sqlalchemy.orm import Session
 from sqlalchemy.dialects.postgresql import insert
 
 from app.core.config import STYLE_KEYWORD_MAPPING
-from app.entities.user_style import UserStyle
 from app.repositories.user_style_repository import UserStyleRepository
 
 

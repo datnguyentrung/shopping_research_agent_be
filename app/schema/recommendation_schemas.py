@@ -17,3 +17,12 @@ class PersonalizedRecommendationResponse(BaseModel):
 
     product_category: ProductCategory
     products: List[CapturedData]
+
+
+# Tên class mới được áp dụng
+class PersonalizedRecommendationResult(BaseModel):
+    model_config = ConfigDict(populate_by_name=True, alias_generator=to_camel)
+
+    # Dùng snake_case trong Python, alias_generator sẽ tự chuyển thành camelCase khi dump JSON
+    personalized_recommendation_responses: List[PersonalizedRecommendationResponse]
+    reason_recommend: str | None = None

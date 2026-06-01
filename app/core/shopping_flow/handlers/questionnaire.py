@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import traceback
 
 from app.core.shopping_flow.phase_utils import search_and_prepare_stream, build_search_keyword_from_answers
@@ -6,8 +7,10 @@ from app.core.shopping_flow.ui_chunks import build_interactive_product_chunk, bu
 from app.memory.adk_state import ShoppingState
 from app.models.ui_chunks import A2UIChunk, MessageChunk
 from app.core.database import SessionLocal
+from app.services.graph.graph_tracking_service import GraphTrackingService
 from app.services.style_scoring_service import StyleScoringService
 
+logger = logging.getLogger(__name__)
 
 def _get_user_message_from_state(state: ShoppingState) -> str:
     """
@@ -56,6 +59,7 @@ async def adk_questionnaire_node(state: ShoppingState):
 
         # Chạy ngầm việc update để không block luồng stream UI
         if state.get("user_id"):
+            logger.info(f"User {state['user_id']} submitted survey for attribute {state.get('current_attribute_id')} with options {data}. Starting background scoring update.")
             def _run_scoring_sync():
                 # Dùng context manager (with) để đảm bảo session được đóng an toàn
                 with SessionLocal() as db:
@@ -66,6 +70,7 @@ async def adk_questionnaire_node(state: ShoppingState):
                         selected_options=data,
                         weight=3.0
                     )
+                GraphTrackingService.log_questionnaire_action(state["user_id"], data)
 
             # Đẩy vào thread pool
             asyncio.create_task(asyncio.to_thread(_run_scoring_sync))

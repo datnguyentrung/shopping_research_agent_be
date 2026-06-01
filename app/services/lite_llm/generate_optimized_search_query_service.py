@@ -77,18 +77,17 @@ async def analyze_and_formulate_query(
             graph_text += f"- Phong cách {p['Style']}: Áo '{p['Top']}' phối với Quần/Váy '{p['Bottom']}'. LÝ DO: {p.get('Reason', '')}\n"
 
     system_prompt = f"""Bạn là Chuyên gia Stylist & Kỹ sư Dữ liệu E-commerce. 
-    Image 1 là ảnh người dùng. Image 2 (nếu có) là sản phẩm họ muốn thử: '{prod_context}'.
-    Phong cách yêu thích của họ: {style_context}.
+        Image 1 là ảnh người dùng. Image 2 (nếu có) là sản phẩm KHÁCH HÀNG ĐÃ CÓ SẴN: '{prod_context}'.
+        Phong cách yêu thích của họ: {style_context}.
 
-    {graph_text}
+        {graph_text}
 
-    Nhiệm vụ:
-    1. Phân tích vóc dáng và màu da người dùng từ Image 1.
-    2. Nhận diện danh mục (Upper-body, Lower-body, Dress) của sản phẩm ở Image 2 (nếu có).
-    3. Tạo mô tả VTON (vật lý, cấu trúc) cực kỳ chi tiết cho sản phẩm ở Image 2 để thay áo/quần.
-    4. Sáng tạo từ khóa tìm kiếm (search query) Shopee/Tiki NGẮN GỌN (tối đa 10 từ).
-       QUAN TRỌNG: TUYỆT ĐỐI BÁM SÁT các danh mục trang phục (Top/Bottom) được cung cấp trong "GỢI Ý TỪ KNOWLEDGE GRAPH" để tạo từ khóa. Ghép loại trang phục đó với giới tính và phong cách.
-    """
+        Nhiệm vụ:
+        1. Phân tích vóc dáng và màu da người dùng từ Image 1.
+        2. Nhận diện danh mục (Upper-body, Lower-body, Dress) của sản phẩm ở Image 2 (nếu có).
+        3. Tạo mô tả VTON (vật lý, cấu trúc) cực kỳ chi tiết cho sản phẩm ở Image 2.
+        4. Sáng tạo từ khóa tìm kiếm (search query) Shopee/Tiki NGẮN GỌN để tìm TRANG PHỤC PHỐI CÙNG (phần còn thiếu của set đồ). TUYỆT ĐỐI BÁM SÁT Gợi ý từ Knowledge Graph.
+        """
 
     properties = {
         "person_body_type": Schema(type=Type.STRING, description="slim/athletic/curvy/plus-size/petite"),
@@ -103,8 +102,10 @@ async def analyze_and_formulate_query(
                                      description="Từ khóa E-commerce tìm QUẦN/VÁY. Lấy chính xác loại quần từ Graph (VD: 'Quần âu ống suông nữ phong cách tối giản công sở')."),
 
         # Lấy lý do để truyền về cho LLM Reranker nói chuyện với khách
-        "graph_reasoning": Schema(type=Type.STRING,
-                                  description="Trình bày ngắn gọn lý do vì sao chọn bộ đồ này (Dựa vào lý do từ Graph và vóc dáng người dùng).")
+        "graph_reasoning": Schema(
+            type=Type.STRING,
+            description="Giải thích logic phối đồ: Dựa vào Knowledge Graph, giải thích tại sao loại trang phục tìm kiếm thêm lại phối hợp hoàn hảo với sản phẩm khách có sẵn (Image 2) và tôn lên vóc dáng của họ. KHÔNG được chỉ miêu tả/khen sản phẩm ở Image 2."
+        )
     }
 
     return await extract_structured_data(

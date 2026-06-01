@@ -4,7 +4,6 @@ import pandas as pd
 import asyncio
 from google.genai import types
 
-from app.core.config.settings import settings
 from app.utils.request_model_service import get_client
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

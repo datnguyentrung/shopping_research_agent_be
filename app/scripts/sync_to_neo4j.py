@@ -3,7 +3,6 @@ import os
 import csv
 import json
 
-# Thêm thư mục gốc vào path bằng đường dẫn động (dynamic path)
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.append(BASE_DIR)
 
@@ -15,14 +14,14 @@ CATEGORY_CSV_PATH = os.path.join(BASE_DIR, "data", "category.csv")
 OUTFIT_RULES_JSON_PATH = os.path.join(BASE_DIR, "data", "outfit_rules_generated.json")
 
 
-def get_style_for_product(name_vi: str) -> str:
+def get_style_for_category(name_vi: str) -> str:
     for style, keywords in STYLE_KEYWORD_MAPPING.items():
         if any(kw in name_vi.lower() for kw in keywords):
             return style
     return "other"
 
 
-def get_category_type_for_product(name_vi: str) -> str:
+def get_macro_category(name_vi: str) -> str:
     name_lower = name_vi.lower()
     for cat, keywords in CATEGORY_KEYWORD_MAPPING.items():
         if any(kw in name_lower for kw in keywords):
@@ -31,37 +30,45 @@ def get_category_type_for_product(name_vi: str) -> str:
 
 
 def setup_indexes(tx):
-    """Hàm tự động tạo Index và Ràng buộc duy nhất (Unique Constraint)"""
-    tx.run("CREATE CONSTRAINT product_id_unique IF NOT EXISTS FOR (p:Product) REQUIRE p.id IS UNIQUE")
-    tx.run("CREATE INDEX product_name_index IF NOT EXISTS FOR (p:Product) ON (p.name_vi)")
-    tx.run("CREATE INDEX category_name_index IF NOT EXISTS FOR (c:Category) ON (c.name)")
+    """
+    Tạo Index cho cấu trúc TÊN LABEL MỚI.
+    - Category: 2329 danh mục chi tiết (Áo thun, Quần âu...)
+    - MacroCategory: Nhóm lớn (Upper-body, Lower-body...)
+    """
+    tx.run("CREATE CONSTRAINT category_id_unique IF NOT EXISTS FOR (c:Category) REQUIRE c.id IS UNIQUE")
+    tx.run("CREATE INDEX category_name_vi_index IF NOT EXISTS FOR (c:Category) ON (c.name_vi)")
+    tx.run("CREATE INDEX macro_cat_name_index IF NOT EXISTS FOR (m:MacroCategory) ON (m.name)")
     tx.run("CREATE INDEX style_name_index IF NOT EXISTS FOR (s:Style) ON (s.style_name)")
 
 
 def sync_data(tx, categories_data):
+    # 1. Khởi tạo 9 Style tĩnh ban đầu
     for style_name in STYLE_KEYWORD_MAPPING.keys():
         tx.run("MERGE (s:Style {style_name: $name})", name=style_name)
     tx.run("MERGE (s:Style {style_name: 'other'})")
 
-    for cat_name in CATEGORY_KEYWORD_MAPPING.keys():
-        tx.run("MERGE (c:Category {name: $name})", name=cat_name)
-    tx.run("MERGE (c:Category {name: 'other'})")
+    # 2. Khởi tạo MacroCategory (Upper-body, Lower-body...)
+    for macro_name in CATEGORY_KEYWORD_MAPPING.keys():
+        tx.run("MERGE (m:MacroCategory {name: $name})", name=macro_name)
+    tx.run("MERGE (m:MacroCategory {name: 'other'})")
 
+    # 3. Import 2329 node chi tiết dưới nhãn "Category"
     query = """
     UNWIND $batch AS item
-    MERGE (p:Product {id: item.id})
-    SET p.name_vi = item.name_vi
-    WITH p, item
-    MATCH (c:Category {name: item.type})
+    MERGE (c:Category {id: item.id})
+    SET c.name_vi = item.name_vi
+    WITH c, item
+
+    MATCH (m:MacroCategory {name: item.macro})
     MATCH (s:Style {style_name: item.style})
-    MERGE (p)-[:BELONGS_TO]->(c)
-    MERGE (p)-[:HAS_STYLE]->(s)
+
+    MERGE (c)-[:BELONGS_TO_MACRO]->(m)
+    MERGE (c)-[:HAS_DEFAULT_STYLE]->(s)
     """
     tx.run(query, batch=categories_data)
 
 
 def seed_outfit_rules_from_json(tx, json_path: str):
-    """Đọc JSON từ LLM và nạp quy luật phối đồ vào Graph"""
     if not os.path.exists(json_path):
         print(f"⚠️ Không tìm thấy file {json_path}.")
         return
@@ -69,13 +76,15 @@ def seed_outfit_rules_from_json(tx, json_path: str):
     with open(json_path, 'r', encoding='utf-8') as f:
         rules = json.load(f)
 
-    # Nạp quy tắc phối đồ, liên kết Node Category thay vì ProductType
+    # 1. Dùng MATCH cho Category để neo vào 2329 node CÓ SẴN (Không tạo node rác)
+    # 2. Vẫn dùng MERGE cho Style để nạp thêm 35+ style mới do AI sáng tạo ra
     query = """
     UNWIND $rules AS rule
     MERGE (s:Style {style_name: rule.style})
+    WITH rule, s
 
-    MERGE (top:Category {name: rule.top})
-    MERGE (bottom:Category {name: rule.bottom})
+    MATCH (top:Category {name_vi: rule.top})
+    MATCH (bottom:Category {name_vi: rule.bottom})
 
     MERGE (top)-[:BELONGS_TO_STYLE]->(s)
     MERGE (bottom)-[:BELONGS_TO_STYLE]->(s)
@@ -83,8 +92,9 @@ def seed_outfit_rules_from_json(tx, json_path: str):
     MERGE (top)-[rel:PAIRS_WELL_WITH]->(bottom)
     SET rel.reason = rule.reason
     """
+    # Nếu trong JSON có tên nào sai lệch với 2329 tên trong CSV, lệnh MATCH sẽ tự động bỏ qua cạnh đó thay vì sinh node rác.
     tx.run(query, rules=rules)
-    print(f"✅ Đã nạp thành công {len(rules)} quy tắc phối đồ thông minh vào Knowledge Graph!")
+    print(f"✅ Đã nạp thành công quy tắc phối đồ thông minh vào Knowledge Graph!")
 
 
 def load_data_from_csv(file_path: str):
@@ -92,47 +102,45 @@ def load_data_from_csv(file_path: str):
     with open(file_path, mode='r', encoding='utf-8-sig') as f:
         reader = csv.DictReader(f)
         for row in reader:
-            product_id = row.get("id", "").strip()
+            cat_id = row.get("id", "").strip()
             name_vi = row.get("name_vi", "").strip()
 
-            if product_id and name_vi:
+            if cat_id and name_vi:
                 processed_data.append({
-                    "id": product_id,
+                    "id": cat_id,
                     "name_vi": name_vi,
-                    "type": get_category_type_for_product(name_vi),
-                    "style": get_style_for_product(name_vi)
+                    "macro": get_macro_category(name_vi),
+                    "style": get_style_for_category(name_vi)
                 })
     return processed_data
 
 
 def main():
-    print(f"Đang đọc dữ liệu từ CSV: {CATEGORY_CSV_PATH}")
     if not os.path.exists(CATEGORY_CSV_PATH):
-        print(f"❌ Lỗi: Không tìm thấy file tại {CATEGORY_CSV_PATH}")
+        print("❌ Lỗi: Không tìm thấy file CSV")
         return
 
     categories_data = load_data_from_csv(CATEGORY_CSV_PATH)
-    print(f"Đã xử lý xong {len(categories_data)} sản phẩm.")
+    print(f"Đã nạp {len(categories_data)} dòng hợp lệ từ CSV.")
 
     driver = Neo4jClient.get_driver()
     try:
         with driver.session() as session:
-            print("Đang cấu hình Index và Constraint...")
+            print("Đang cấu hình Index...")
             session.execute_write(setup_indexes)
 
-            print("Bắt đầu đẩy dữ liệu lên Neo4j (Batching 2000/lô)...")
+            print("Bắt đầu nạp 2329 Category...")
             batch_size = 2000
             for i in range(0, len(categories_data), batch_size):
                 batch = categories_data[i:i + batch_size]
                 session.execute_write(sync_data, batch)
-                print(f"  -> Đã đồng bộ {min(i + batch_size, len(categories_data))} / {len(categories_data)} sản phẩm.")
 
-            print("Bắt đầu nạp Tri thức phối đồ (Outfit Rules)...")
+            print("Bắt đầu nối quy luật phối đồ (Rules)...")
             session.execute_write(seed_outfit_rules_from_json, OUTFIT_RULES_JSON_PATH)
 
-        print("🎉 Đồng bộ dữ liệu hoàn tất thành công!")
+        print("🎉 Khắc phục và đồng bộ dữ liệu Neo4j hoàn tất!")
     except Exception as e:
-        print(f"❌ Đã xảy ra lỗi khi đồng bộ Neo4j: {e}")
+        print(f"❌ Lỗi: {e}")
     finally:
         Neo4jClient.close_driver()
 

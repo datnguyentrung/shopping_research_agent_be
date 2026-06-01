@@ -6,6 +6,7 @@ import logging
 import os
 from contextlib import asynccontextmanager
 
+from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
@@ -15,6 +16,7 @@ from app.api import chat_router, virtual_try_on_router, websocket_vto_router, co
     outfit_recommendation_router
 from app.core.neo4j_client import Neo4jClient
 from app.services import redis_service
+from app.services.graph.graph_analytics_service import GraphAnalyticsService
 
 # Import hàm khởi tạo model (điều chỉnh đường dẫn import cho khớp với project của bạn)
 from app.tools.query_category_classifier_tool import init_classifier_model
@@ -25,6 +27,8 @@ logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
 )
 logger = logging.getLogger(__name__)
+
+scheduler = BackgroundScheduler()
 
 if settings.GOOGLE_APPLICATION_CREDENTIALS:
     if os.path.exists(settings.GOOGLE_APPLICATION_CREDENTIALS):
@@ -68,6 +72,38 @@ async def lifespan(app: FastAPI):
         logger.info("✅ Neo4j connected successfully!")
     except Exception as e:
         logger.error(f"❌ Neo4j connection failed: {str(e)}")
+        raise e
+
+    # ==========================================
+    # CẤU HÌNH BATCH JOB CHẠY NGẦM (LOCAL CRON)
+    # ==========================================
+    try:
+        logger.info("⏳ Configuring Background Batch Jobs...")
+
+        # Thiết lập lịch trình: Chạy thuật toán đồ thị vào lúc 2:00 sáng mỗi ngày
+        # scheduler.add_job(
+        #     GraphAnalyticsService.run_collaborative_filtering_job,
+        #     'cron',
+        #     hour=2,
+        #     minute=0,
+        #     id='graph_analytics_daily'
+        # )
+
+        scheduler.add_job(
+            GraphAnalyticsService.run_collaborative_filtering_job,
+            'interval',
+            minutes=10,  # Cứ đúng 10 phút chạy 1 lần
+            id='graph_analytics_interval'
+        )
+
+        # Mẹo Test Local: Để kiểm tra ngay lập tức xem job chạy đúng không mà không cần đợi đến 2h sáng,
+        # bạn có thể uncomment dòng dưới đây để nó tự kích hoạt 1 lần ngay khi start app:
+        # scheduler.add_job(GraphAnalyticsService.run_collaborative_filtering_job, 'date')
+
+        scheduler.start()
+        logger.info("✅ Background Scheduler started successfully!")
+    except Exception as e:
+        logger.error(f"❌ Failed to start Scheduler: {e}")
         raise e
 
     logger.info("✨ API is ready to serve requests")
