@@ -10,6 +10,7 @@ class ProductCategory(str, Enum):
     UPPER_BODY = "Upper-body"
     LOWER_BODY = "Lower-body"
     DRESS = "Full-body"
+    OTHER = "Other"
 
 
 class PersonalizedRecommendationResponse(BaseModel):
