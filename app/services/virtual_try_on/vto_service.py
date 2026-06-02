@@ -118,7 +118,7 @@ async def run_vto_background_task(
                 status=VirtualTryOnStatus.COMPLETED,
                 # Thay cục Base64 nặng nề bằng URL nhẹ hều
                 image_url=public_image_url,
-                decription=marketing_message
+                description=marketing_message
             )
         logger.info(f"[✅ Hoàn tất DB] Trạng thái COMPLETED cho try_on_id: {try_on_id}")
 

@@ -74,7 +74,7 @@ async def analyze_and_formulate_query(
     if graph_knowledge:
         graph_text = "GỢI Ý TỪ KNOWLEDGE GRAPH (QUY LUẬT PHỐI ĐỒ NGÀNH HÀNG):\n"
         for p in graph_knowledge:
-            graph_text += f"- Phong cách {p['Style']}: Áo '{p['Top']}' phối với Quần/Váy '{p['Bottom']}'. LÝ DO: {p.get('Reason', '')}\n"
+            graph_text += f"- Phong cách {p.get('Style', 'Phối đồ')}: Áo '{p.get('Top') or p.get('Target', '')}' phối với Quần/Váy '{p.get('Bottom') or p.get('Companion', '')}'. LÝ DO: {p.get('Reason', '')}\n"
 
     system_prompt = f"""Bạn là Chuyên gia Stylist & Kỹ sư Dữ liệu E-commerce. 
         Image 1 là ảnh người dùng. Image 2 (nếu có) là sản phẩm KHÁCH HÀNG ĐÃ CÓ SẴN: '{prod_context}'.

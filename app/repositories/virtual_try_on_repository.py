@@ -51,7 +51,7 @@ class VirtualTryOnRepository(BaseRepository[VirtualTryOn]):
             self,
             try_on_id: UUID,
             status: VirtualTryOnStatus,
-            decription: Optional[str] = None,
+            description: Optional[str] = None,
             image_url: Optional[str] = None,
             error: Optional[str] = None
     ) -> Optional[ModelType]:
@@ -61,8 +61,8 @@ class VirtualTryOnRepository(BaseRepository[VirtualTryOn]):
             if image_url:
                 db_obj.image_url = image_url
 
-            if decription:
-                db_obj.decription = decription
+            if description:
+                db_obj.description = description
 
             if error:
                 db_obj.error = error

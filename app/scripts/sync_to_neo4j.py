@@ -45,6 +45,7 @@ def setup_indexes(tx):
     """
     tx.run("CREATE CONSTRAINT category_id_unique IF NOT EXISTS FOR (c:Category) REQUIRE c.id IS UNIQUE")
     tx.run("CREATE INDEX category_name_vi_index IF NOT EXISTS FOR (c:Category) ON (c.name_vi)")
+    tx.run("CREATE FULLTEXT INDEX category_name_ft IF NOT EXISTS FOR (c:Category) ON EACH [c.name_vi]")
     tx.run("CREATE INDEX macro_cat_name_index IF NOT EXISTS FOR (m:MacroCategory) ON (m.name)")
     tx.run("CREATE INDEX style_name_index IF NOT EXISTS FOR (s:Style) ON (s.style_name)")
     tx.run("CREATE INDEX user_id_index IF NOT EXISTS FOR (u:User) ON (u.id)")

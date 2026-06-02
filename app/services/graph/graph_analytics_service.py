@@ -25,17 +25,33 @@ class GraphAnalyticsService:
             Tìm kiếm các quy luật ngầm dựa trên mối quan hệ đám đông:
             Nếu các User cùng gu thường thích các nhóm danh mục giống nhau,
             hệ thống sẽ tự động cập nhật/làm giàu điểm số phong cách cho User đó.
+
+            Tối ưu: giảm từ O(U×C×P×S) bằng cách:
+            1. shared_count >= 2 → lọc noise sớm, chỉ giữ peer có đủ tương tác chung
+            2. Chỉ recommend style từ Category mà User chưa like → tránh redundant
+            3. LIMIT 5000 tổng kết quả → chặn tràn bộ nhớ khi user base lớn
+            4. Trả về implicit_score đã nhân trọng số ngay trong Cypher
         """
         logger.info("[Batch Job] Bat dau chay thuat toan phan tich do thi ngam...")
 
         query = """
+            // Step 1: Tìm peer users có chung ít nhất 2 category đã like
             MATCH (u:User)-[:SWIPED_LIKE]->(c:Category)<-[:SWIPED_LIKE]-(peer:User)
             WHERE u <> peer
-            MATCH (peer)-[:SWIPED_LIKE]->(rec:Category)-[:HAS_DEFAULT_STYLE]->(s:Style)
+            WITH u, peer, count(c) AS shared_count
+            WHERE shared_count >= 2
 
-            // Tính toán trọng số liên kết ẩn dựa trên số lượng tương tác đám đông
-            WITH u.id AS userId, s.style_name AS styleName, count(rec) AS implicit_score
-            RETURN userId, styleName, implicit_score
+            // Step 2: Lấy style từ categories peer đã like mà user CHƯA like
+            MATCH (peer)-[:SWIPED_LIKE]->(rec:Category)-[:HAS_DEFAULT_STYLE]->(s:Style)
+            WHERE NOT (u)-[:SWIPED_LIKE]->(rec)
+
+            // Step 3: Gom theo user + style, nhân trọng số ngay trong query
+            WITH u.id AS userId, s.style_name AS styleName,
+                 count(DISTINCT rec) AS implicit_score
+            WITH userId, styleName, implicit_score * 0.5 AS weighted_score
+            ORDER BY weighted_score DESC
+            LIMIT 5000
+            RETURN userId, styleName, weighted_score AS implicit_score
         """
 
         try:
@@ -47,7 +63,7 @@ class GraphAnalyticsService:
                 for record in result:
                     uid = record["userId"]
                     style = record["styleName"]
-                    score = float(record["implicit_score"]) * 0.5  # Trọng số gợi ý gián tiếp (nhẹ hơn trực tiếp)
+                    score = float(record["implicit_score"])
 
                     if uid not in updates_map:
                         updates_map[uid] = {}
