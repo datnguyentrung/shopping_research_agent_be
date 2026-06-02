@@ -22,7 +22,7 @@ class VirtualTryOn(Base):
     product_path = Column(String(255), nullable=False)
     product_name = Column(String(255), nullable=False)
     product_image_url = Column(String(255), nullable=False)
-    product_price = Column(Float, nullable=False)
+    product_price = Column(Float, nullable=True)
 
     # 2. Sử dụng SQLEnum và truyền class enum của Python vào
     status = Column(SQLEnum(VirtualTryOnStatus), default=VirtualTryOnStatus.PENDING)

@@ -1,9 +1,20 @@
 import logging
+import traceback
 from app.core.neo4j_client import Neo4jClient
 from app.core.database import SessionLocal
 from app.repositories.user_style_repository import UserStyleRepository
 
 logger = logging.getLogger(__name__)
+
+
+def _get_neo4j_session():
+    """Tạo session Neo4j với database name đúng (đồng nhất với sync_to_neo4j.py)."""
+    driver = Neo4jClient.get_driver()
+    db_name = Neo4jClient.database_name
+    if db_name:
+        return driver.session(database=db_name)
+    return driver.session()
+
 
 class GraphAnalyticsService:
 
@@ -15,25 +26,20 @@ class GraphAnalyticsService:
             Nếu các User cùng gu thường thích các nhóm danh mục giống nhau,
             hệ thống sẽ tự động cập nhật/làm giàu điểm số phong cách cho User đó.
         """
-        logger.info("🔮 [Batch Job] Bắt đầu chạy thuật toán phân tích đồ thị ngầm...")
+        logger.info("[Batch Job] Bat dau chay thuat toan phan tich do thi ngam...")
 
-        driver = Neo4jClient.get_driver()
-        db_name = Neo4jClient.database_name
-
-        # Câu lệnh Cypher phân tích nâng cao: Tìm các mối liên kết ẩn chéo nhau
-        # Nội suy điểm phong cách dựa trên hành vi tương tác của các User có cùng gu vị
         query = """
             MATCH (u:User)-[:SWIPED_LIKE]->(c:Category)<-[:SWIPED_LIKE]-(peer:User)
             WHERE u <> peer
             MATCH (peer)-[:SWIPED_LIKE]->(rec:Category)-[:HAS_DEFAULT_STYLE]->(s:Style)
-            
+
             // Tính toán trọng số liên kết ẩn dựa trên số lượng tương tác đám đông
             WITH u.id AS userId, s.style_name AS styleName, count(rec) AS implicit_score
             RETURN userId, styleName, implicit_score
         """
 
         try:
-            with driver.session(database=db_name) as session:
+            with _get_neo4j_session() as session:
                 result = session.run(query)
 
                 # Gom kết quả phân tích theo từng User
@@ -56,9 +62,13 @@ class GraphAnalyticsService:
                             user_uuid = UUID(user_str_id)
 
                             # Cập nhật đè dữ liệu, làm giàu profile mà không block API ban ngày
-                            repo.bulk_upsert_scores(user_id=user_uuid, styles_to_update=styles_score)
+                            repo.bulk_upsert_scores(
+                                user_id=user_uuid,
+                                styles_to_update=styles_score,
+                                decay_factor=0.9 # Định nghĩa sự "lãng quên" tại đây
+                            )
 
-            logger.info(f"✅ [Batch Job] Đã hoàn tất phân tích và làm giàu dữ liệu cho {len(updates_map)} người dùng.")
+            logger.info(f"[Batch Job] Hoan tat phan tich cho {len(updates_map)} nguoi dung.")
 
         except Exception as e:
-            logger.error(f"❌ [Batch Job] Thất bại khi phân tích đồ thị: {e}")
+            logger.error(f"[Batch Job] That bai khi phan tich do thi: {e}\n{traceback.format_exc()}")

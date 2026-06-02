@@ -1,11 +1,22 @@
 import datetime
 import logging
+import traceback
 from uuid import UUID
 
 from app.core.config.data import CATEGORY_KEYWORD_MAPPING, STYLE_KEYWORD_MAPPING
 from app.core.neo4j_client import Neo4jClient
 
 logger = logging.getLogger(__name__)
+
+
+def _get_neo4j_session():
+    """Tạo session Neo4j với database name đúng (đồng nhất với sync_to_neo4j.py)."""
+    driver = Neo4jClient.get_driver()
+    db_name = Neo4jClient.database_name
+    # Neo4j Python driver: database=None hoặc database="" → dùng default database
+    if db_name:
+        return driver.session(database=db_name)
+    return driver.session()
 
 
 class GraphTrackingService:
@@ -20,43 +31,85 @@ class GraphTrackingService:
         return "other"
 
     @staticmethod
+    def _ensure_user_node(user_id_str: str):
+        """Tạo node User nếu chưa tồn tại (chạy riêng biệt, không phụ thuộc MATCH)."""
+        query = "MERGE (u:User {id: $user_id}) SET u.last_active = $timestamp"
+        try:
+            with _get_neo4j_session() as session:
+                session.run(query, user_id=user_id_str, timestamp=datetime.datetime.now().isoformat())
+        except Exception as e:
+            logger.error(f"[Graph Tracking] Loi _ensure_user_node cho {user_id_str}: {e}\n{traceback.format_exc()}")
+
+    @staticmethod
     def log_swipe_action(user_id: UUID, product_name: str, action: str, reason: str = ""):
         """
         Ghi nhận hành vi Vuốt (Swipe) của User vào Graph.
-        Sẽ nối: (User) -> [SWIPED_LIKE / SWIPED_DISLIKE] -> (Category)
+        Sẽ nối:
+        1. (User) -> [SWIPED_LIKE / SWIPED_DISLIKE] -> (Category)
+        2. (User) -> [IMPLICITLY_PREFERS] -> (Style) (Đồng bộ với PostgreSQL)
         """
         if not user_id or not product_name:
             return
 
-        driver = Neo4jClient.get_driver()
-        db_name = Neo4jClient.database_name
+        user_id_str = str(user_id)
         timestamp = datetime.datetime.now().isoformat()
-
-        # Chọn loại quan hệ dựa trên action
         rel_type = "SWIPED_LIKE" if action == "like" else "SWIPED_DISLIKE"
 
-        # Tối ưu thuật toán Cypher: Lấy tên sản phẩm bóc tách tìm Category có độ dài lớn nhất khớp với tên
-        # Ví dụ: "Áo thun nam mát mẻ" sẽ khớp với Category "Áo thun nam" thay vì chỉ khớp "Áo"
-        query = f"""
-            MERGE (u:User {{id: $user_id}})
-            WITH u
+        # 1. Đảm bảo User node tồn tại (độc lập với logic Category)
+        GraphTrackingService._ensure_user_node(user_id_str)
 
-            // Tìm Category mà tên của nó nằm trong tên sản phẩm khách vừa swipe
-            MATCH (c:Category) 
-            WHERE toLower($product_name) CONTAINS toLower(c.name_vi)
-            WITH u, c 
-            ORDER BY size(c.name_vi) DESC LIMIT 1
-
-            MERGE (u)-[r:{rel_type}]->(c)
-            ON CREATE SET r.count = 1, r.last_updated = $timestamp, r.reason = $reason
-            ON MATCH SET r.count = r.count + 1, r.last_updated = $timestamp, r.reason = $reason
-        """
         try:
-            with driver.session(database=db_name) as session:
-                session.run(query, user_id=str(user_id), product_name=product_name, timestamp=timestamp, reason=reason)
-                logger.info(f"🔗 [Graph] Đã lưu log Swipe '{action}' cho User {user_id}")
+            with _get_neo4j_session() as session:
+                # ==========================================
+                # LUỒNG A: GHI NHẬN LÊN CATEGORY (Giữ nguyên)
+                # ==========================================
+                query_category = f"""
+                        MATCH (u:User {{id: $user_id}})
+                        MATCH (c:Category)
+                        WHERE toLower($product_name) CONTAINS toLower(c.name_vi)
+                        WITH u, c ORDER BY size(c.name_vi) DESC LIMIT 1
+                        MERGE (u)-[r:{rel_type}]->(c)
+                        ON CREATE SET r.count = 1, r.last_updated = $timestamp, r.reason = $reason
+                        ON MATCH SET r.count = r.count + 1, r.last_updated = $timestamp, r.reason = $reason
+                    """
+                session.run(query_category, user_id=user_id_str, product_name=product_name, timestamp=timestamp,
+                            reason=reason)
+
+                # ==========================================
+                # LUỒNG B: GHI NHẬN LÊN STYLE (ĐỒNG BỘ VỚI POSTGRES)
+                # ==========================================
+                product_name_lower = product_name.lower()
+                matched_styles = []
+
+                # Quét tên sản phẩm để map ra các Style tương ứng (Giống hệt StyleScoringService)
+                for style_id, keywords in STYLE_KEYWORD_MAPPING.items():
+                    if any(kw in product_name_lower for kw in keywords):
+                        matched_styles.append(style_id)
+
+                if matched_styles:
+                    # Like thì cộng 1.0, Dislike thì trừ 1.0
+                    weight_change = 1.0 if action == "like" else -1.0
+
+                    query_style = """
+                            UNWIND $styles AS style_name
+                            MATCH (u:User {id: $user_id})
+                            MERGE (s:Style {style_name: style_name})
+                            MERGE (u)-[r:IMPLICITLY_PREFERS]->(s)
+                            ON CREATE SET r.weight = $weight_change, r.last_updated = $timestamp
+                            ON MATCH SET r.weight = r.weight + $weight_change, r.last_updated = $timestamp
+                        """
+                    session.run(
+                        query_style,
+                        user_id=user_id_str,
+                        styles=matched_styles,
+                        weight_change=weight_change,
+                        timestamp=timestamp
+                    )
+
+                logger.info(f"[Graph] Saved swipe '{action}' for User {user_id_str}. Implicit Styles: {matched_styles}")
+
         except Exception as e:
-            logger.error(f"[Graph Tracking] Lỗi log_swipe_action: {e}")
+            logger.error(f"[Graph Tracking] Loi log_swipe_action: {e}\n{traceback.format_exc()}")
 
     @staticmethod
     def log_questionnaire_action(user_id: UUID, selected_options: list):
@@ -67,30 +120,32 @@ class GraphTrackingService:
         if not user_id or not selected_options:
             return
 
-        driver = Neo4jClient.get_driver()
-        db_name = Neo4jClient.database_name
+        user_id_str = str(user_id)
         timestamp = datetime.datetime.now().isoformat()
 
+        # 1. Đảm bảo User node tồn tại (luôn tạo, kể cả khi không map được style)
+        GraphTrackingService._ensure_user_node(user_id_str)
+
+        # 2. Lặp qua từng option, map sang Style và tạo quan hệ
         for option in selected_options:
             style_name = GraphTrackingService._get_style_from_option(option)
             if style_name == "other":
-                continue  # Bỏ qua nếu không map được ra style cụ thể
+                logger.debug(f"[Graph] Questionnaire option '{option}' khong map duoc style, skip.")
+                continue
 
             query = """
-                MERGE (u:User {id: $user_id})
-                WITH u
+                MATCH (u:User {id: $user_id})
                 MATCH (s:Style {style_name: $style_name})
-
                 MERGE (u)-[r:EXPLICITLY_PREFERS]->(s)
                 ON CREATE SET r.weight = 3.0, r.last_updated = $timestamp
                 ON MATCH SET r.weight = r.weight + 3.0, r.last_updated = $timestamp
             """
             try:
-                with driver.session(database=db_name) as session:
-                    session.run(query, user_id=str(user_id), style_name=style_name, timestamp=timestamp)
-                    logger.info(f"🔗 [Graph] Đã lưu log Questionnaire cho User {user_id} -> {style_name}")
+                with _get_neo4j_session() as session:
+                    session.run(query, user_id=user_id_str, style_name=style_name, timestamp=timestamp)
+                    logger.info(f"[Graph] Saved questionnaire: User {user_id_str} -> {style_name}")
             except Exception as e:
-                logger.error(f"[Graph Tracking] Lỗi log_questionnaire_action: {e}")
+                logger.error(f"[Graph Tracking] Loi log_questionnaire_action: {e}\n{traceback.format_exc()}")
 
     @staticmethod
     def get_outfit_pairing_logic(style_names: list[str], limit: int = 3) -> list[dict]:
@@ -99,9 +154,6 @@ class GraphTrackingService:
         """
         if not style_names:
             return []
-
-        driver = Neo4jClient.get_driver()
-        db_name = Neo4jClient.database_name
 
         query = """
         MATCH (top:Category)-[:BELONGS_TO_MACRO]->(:MacroCategory {name: 'Upper-body'})
@@ -119,7 +171,7 @@ class GraphTrackingService:
 
         pairs = []
         try:
-            with driver.session(database=db_name) as session:
+            with _get_neo4j_session() as session:
                 result = session.run(query, style_names=style_names, limit=limit)
                 for record in result:
                     pairs.append({
@@ -129,6 +181,6 @@ class GraphTrackingService:
                         "Reason": record["Reason"]
                     })
         except Exception as e:
-            logger.error(f"Lỗi khi truy vấn Knowledge Graph (PAIRS_WELL_WITH): {e}")
+            logger.error(f"[Graph Tracking] Loi get_outfit_pairing_logic: {e}\n{traceback.format_exc()}")
 
         return pairs

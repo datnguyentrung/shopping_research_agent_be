@@ -61,37 +61,25 @@ class UserStyleRepository(BaseRepository[UserStyle]):
 
         return ranked
 
-    def bulk_upsert_scores(self, user_id: UUID, styles_to_update: dict[str, float]) -> None:
-        """
-        Thực hiện Bulk Upsert (Cập nhật hàng loạt) điểm phong cách của người dùng.
-        Chỉ tốn đúng 1 I/O Database.
-        """
+    def bulk_upsert_scores(self, user_id: UUID, styles_to_update: dict[str, float], decay_factor: float = 0.8) -> None:
         if not styles_to_update:
             return
 
-        # 1. Chuẩn bị mảng dictionary để insert hàng loạt
         values_to_insert = [
-            {
-                "user_id": user_id,
-                "style_id": style_id,
-                "score": score
-            }
+            {"user_id": user_id, "style_id": style_id, "score": score}
             for style_id, score in styles_to_update.items()
         ]
 
-        # 2. Xây dựng lệnh Insert cho PostgreSQL
         stmt = insert(self.model).values(values_to_insert)
 
-        # 3. Định nghĩa logic ON CONFLICT DO UPDATE
+        # LOGIC QUAN TRỌNG: Score = (Score_cũ * Decay) + Score_mới
         stmt = stmt.on_conflict_do_update(
             index_elements=['user_id', 'style_id'],
             set_={
-                # Điểm mới = Điểm cũ + Điểm cộng thêm (từ excluded)
-                'score': self.model.score + stmt.excluded.score,
+                'score': (self.model.score * decay_factor) + stmt.excluded.score,
                 'updated_at': func.now()
             }
         )
 
-        # 4. Thực thi và lưu
         self.db.execute(stmt)
         self.db.commit()

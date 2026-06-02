@@ -14,6 +14,14 @@ CATEGORY_CSV_PATH = os.path.join(BASE_DIR, "data", "category.csv")
 OUTFIT_RULES_JSON_PATH = os.path.join(BASE_DIR, "data", "outfit_rules_generated.json")
 
 
+def _get_neo4j_session(driver):
+    """Tạo session Neo4j với database name đúng (đồng nhất với graph_tracking_service)."""
+    db_name = Neo4jClient.database_name
+    if db_name:
+        return driver.session(database=db_name)
+    return driver.session()
+
+
 def get_style_for_category(name_vi: str) -> str:
     for style, keywords in STYLE_KEYWORD_MAPPING.items():
         if any(kw in name_vi.lower() for kw in keywords):
@@ -39,6 +47,7 @@ def setup_indexes(tx):
     tx.run("CREATE INDEX category_name_vi_index IF NOT EXISTS FOR (c:Category) ON (c.name_vi)")
     tx.run("CREATE INDEX macro_cat_name_index IF NOT EXISTS FOR (m:MacroCategory) ON (m.name)")
     tx.run("CREATE INDEX style_name_index IF NOT EXISTS FOR (s:Style) ON (s.style_name)")
+    tx.run("CREATE INDEX user_id_index IF NOT EXISTS FOR (u:User) ON (u.id)")
 
 
 def sync_data(tx, categories_data):
@@ -70,7 +79,7 @@ def sync_data(tx, categories_data):
 
 def seed_outfit_rules_from_json(tx, json_path: str):
     if not os.path.exists(json_path):
-        print(f"⚠️ Không tìm thấy file {json_path}.")
+        print(f"[!] Khong tim thay file {json_path}.")
         return
 
     with open(json_path, 'r', encoding='utf-8') as f:
@@ -94,7 +103,7 @@ def seed_outfit_rules_from_json(tx, json_path: str):
     """
     # Nếu trong JSON có tên nào sai lệch với 2329 tên trong CSV, lệnh MATCH sẽ tự động bỏ qua cạnh đó thay vì sinh node rác.
     tx.run(query, rules=rules)
-    print(f"✅ Đã nạp thành công quy tắc phối đồ thông minh vào Knowledge Graph!")
+    print(f"[OK] Da nap thanh cong quy tac phoi do thong minh vao Knowledge Graph!")
 
 
 def load_data_from_csv(file_path: str):
@@ -117,30 +126,30 @@ def load_data_from_csv(file_path: str):
 
 def main():
     if not os.path.exists(CATEGORY_CSV_PATH):
-        print("❌ Lỗi: Không tìm thấy file CSV")
+        print("[LOI] Khong tim thay file CSV")
         return
 
     categories_data = load_data_from_csv(CATEGORY_CSV_PATH)
-    print(f"Đã nạp {len(categories_data)} dòng hợp lệ từ CSV.")
+    print(f"Da nap {len(categories_data)} dong hop le tu CSV.")
 
     driver = Neo4jClient.get_driver()
     try:
-        with driver.session() as session:
-            print("Đang cấu hình Index...")
+        with _get_neo4j_session(driver) as session:
+            print("Dang cau hinh Index...")
             session.execute_write(setup_indexes)
 
-            print("Bắt đầu nạp 2329 Category...")
+            print("Bat dau nap 2329 Category...")
             batch_size = 2000
             for i in range(0, len(categories_data), batch_size):
                 batch = categories_data[i:i + batch_size]
                 session.execute_write(sync_data, batch)
 
-            print("Bắt đầu nối quy luật phối đồ (Rules)...")
+            print("Bat dau noi quy luat phoi do (Rules)...")
             session.execute_write(seed_outfit_rules_from_json, OUTFIT_RULES_JSON_PATH)
 
-        print("🎉 Khắc phục và đồng bộ dữ liệu Neo4j hoàn tất!")
+        print("[OK] Hoan tat dong bo du lieu Neo4j!")
     except Exception as e:
-        print(f"❌ Lỗi: {e}")
+        print(f"[LOI] {e}")
     finally:
         Neo4jClient.close_driver()
 

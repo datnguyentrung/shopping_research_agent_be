@@ -46,7 +46,7 @@ async def run_vto_background_task(
 
         # 1. GỌI VISION AGENT ĐỂ BÓC TÁCH THUỘC TÍNH SẢN PHẨM
         logger.info(f"[{request_id}] Đang phân tích thuộc tính trang phục...")
-        dynamic_prompt, category = await generate_dynamic_garment_des(garment_path, product_name)
+        dynamic_prompt, category, marketing_message = await generate_dynamic_garment_des(garment_path, product_name)
         logger.info(f"[{request_id}] AI đã hiểu sản phẩm: {dynamic_prompt}")
 
         # Xác định vùng thay thế dựa trên danh mục
@@ -117,7 +117,8 @@ async def run_vto_background_task(
                 try_on_id=try_on_id,
                 status=VirtualTryOnStatus.COMPLETED,
                 # Thay cục Base64 nặng nề bằng URL nhẹ hều
-                image_url=public_image_url
+                image_url=public_image_url,
+                decription=marketing_message
             )
         logger.info(f"[✅ Hoàn tất DB] Trạng thái COMPLETED cho try_on_id: {try_on_id}")
 
@@ -126,7 +127,8 @@ async def run_vto_background_task(
             updates={
                 "status": "completed",
                 # Truyền URL cho WebSocket bắn về Frontend
-                "result_url": public_image_url
+                "result_url": public_image_url,
+                "marketing_message": marketing_message
             }
         )
         await vto_ws_manager.send_vto_result(request_id, updated_data)

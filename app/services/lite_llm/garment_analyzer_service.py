@@ -45,7 +45,8 @@ async def generate_garment_properties(
 # ==========================================
 # 2. HÀM LẮP RÁP PROMPT (Đã chuyển sang Async & Nạp ảnh)
 # ==========================================
-async def generate_dynamic_garment_des(garment_image_path: str, product_name: str) -> str | tuple[str, str]:
+async def generate_dynamic_garment_des(garment_image_path: str, product_name: str) -> tuple[str, str] | tuple[
+    str, str, str]:
     """Gọi Vision LLM để đọc ảnh và tự động generate prompt chuẩn."""
     system_instruction = load_instruction_from_file("prompts/vision_agent.md")
 
@@ -59,7 +60,7 @@ async def generate_dynamic_garment_des(garment_image_path: str, product_name: st
 
     if not garment_image_path or not os.path.isfile(garment_image_path):
         print(f"[Warning] Đường dẫn ảnh không hợp lệ: {garment_image_path}")
-        return "A basic clothing item, clear details", "Upper-body"
+        return "A basic clothing item, clear details", "Upper-body", ""
 
     # 1. Đọc file ảnh để AI có cái mà nhìn
     try:
@@ -67,7 +68,7 @@ async def generate_dynamic_garment_des(garment_image_path: str, product_name: st
             img_bytes = f.read()
     except Exception as e:
         print(f"[Error] Không thể đọc ảnh sản phẩm: {e}")
-        return "A basic clothing item, clear details", "Upper-body"  # Mặc định an toàn
+        return "A basic clothing item, clear details", "Upper-body", ""  # Mặc định an toàn
 
     # 2. Gọi Vision Agent
     attrs_dict = await generate_garment_properties(
@@ -80,13 +81,14 @@ async def generate_dynamic_garment_des(garment_image_path: str, product_name: st
             "garment_type": Schema(type=Type.STRING),
             "structure": Schema(type=Type.STRING),
             "details": Schema(type=Type.STRING),
+            "marketing_message": Schema(type=Type.STRING),
         },
         image_bytes=img_bytes,
     )
 
     # 3. Lắp ráp theo Công Thức Vàng
     if not attrs_dict:
-        return "A basic clothing item, clear details", "Upper-body"
+        return "A basic clothing item, clear details", "Upper-body", ""
 
     base_prompt = f"A {attrs_dict.get('fit', '')} {attrs_dict.get('color_and_fabric', '')} {attrs_dict.get('garment_type', '')}, featuring {attrs_dict.get('structure', '')}"
 
@@ -96,5 +98,7 @@ async def generate_dynamic_garment_des(garment_image_path: str, product_name: st
     else:
         prompt_result = f"{base_prompt}."
 
+    marketing_message = attrs_dict.get('marketing_message', '')
+
     # Trả về cả prompt để đưa cho IDM-VTON và category để quyết định luồng
-    return prompt_result, attrs_dict.get('category', 'Upper-body')
+    return prompt_result, attrs_dict.get('category', 'Upper-body'), marketing_message

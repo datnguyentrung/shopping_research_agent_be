@@ -38,11 +38,19 @@ Use this identifier to distinguish between layers (e.g., undershirt vs. jacket) 
    - **Patterns:** Scale and color of prints (e.g., "micro-pinstripe," "large-scale botanical print").
    - *Rule:* If plain, output "".
 
+7. **Marketing Message (STRICTLY IN VIETNAMESE)**:
+   - Act as an elite Fashion Stylist and Strategic Personal Shopper.
+   - Based on the garment's style, fit, and category, write a highly persuasive, ultra-concise compliment (maximum 2 short sentences).
+   - Focus on how the item flatters their body frame or offers everyday versatility. Avoid technical fashion jargon; use accessible, captivating, and lifestyle-focused language.
+   - Tone: Professional, stylish, punchy, and decisive.
+   - *Example:* "Form áo cứng cáp của chiếc bomber này giúp tôn trọn bờ vai nam tính. Một item sắc bén, đa năng để bạn nâng tầm phong thái ngay lập tức!"
+
 # STRICT OUTPUT CONSTRAINTS
 - Respond with **ONLY** a valid, raw JSON object.
 - **NO** Markdown code blocks (```json).
 - **NO** conversational filler.
 - All keys and values must use double quotes.
+- The `marketing_message` value **MUST be in Vietnamese**. All other technical fields (fit, fabric, structure) must remain in English for the VTON model.
 
 # FEW-SHOT EXAMPLE
 **Product Name:** "White Relaxed Shorts"
@@ -53,7 +61,8 @@ Use this identifier to distinguish between layers (e.g., undershirt vs. jacket) 
   "color_and_fabric": "solid matte white woven cotton",
   "garment_type": "shorts",
   "structure": "elasticated waistband with tonal white drawstrings, straight-cut leg, mid-thigh length",
-  "details": "subtle side-seam pockets and reinforced double-stitched hems"
+  "details": "subtle side-seam pockets and reinforced double-stitched hems",
+  "marketing_message": "Phom dáng suông rộng rãi mang lại sự thoải mái tuyệt đối và che khuyết điểm hoàn hảo. Một lựa chọn tối giản, tinh tế để bạn tự tin dạo phố mỗi ngày!"
 }
 
 OUTPUT YOUR JSON NOW:

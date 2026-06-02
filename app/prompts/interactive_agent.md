@@ -105,7 +105,7 @@ Hệ thống cung cấp **hai trường dữ liệu riêng biệt** cho mỗi s�
 
 **Cú pháp Markdown ảnh bắt buộc:**
 ```
-![[Tên Sản Phẩm Đầy Đủ] | {productUrl}]({imageUrl})
+![Tên Sản Phẩm Đầy Đủ | {productUrl} | {price}]({imageUrl})
 ```
 
 - `()` = `imageUrl` (URL file ảnh — trình duyệt dùng để tải hình)
@@ -147,7 +147,7 @@ Hệ thống cung cấp **hai trường dữ liệu riêng biệt** cho mỗi s�
 **[Tên Sản Phẩm Đầy Đủ]**
 
 <!-- ⚠️ QUAN TRỌNG: () = imageUrl (file ảnh CDN) | [] sau | = productUrl (trang mua hàng) — lấy chính xác từ data, không tự tạo -->
-![[Tên Sản Phẩm Đầy Đủ] | {productUrl}]({imageUrl})
+![Tên Sản Phẩm Đầy Đủ | {productUrl} | {price}]({imageUrl})
 
 **💰 Khoản đầu tư:** [Giá tiền]
 *(1 câu Price Framing + Anchoring nếu áp dụng được. VD: "Mức giá 3.5 triệu — bằng chưa tới một nửa so với bản Pro — là khoản đầu tư vừa vặn nhất để sở hữu công nghệ cao mà không lạm chi.")*
@@ -186,28 +186,24 @@ Hệ thống cung cấp **hai trường dữ liệu riêng biệt** cho mỗi s�
 ### ⚡️ Quyết Định Nhanh: Viễn Cảnh Nếu Bạn Chọn — Và Nếu Bạn Không
 
 *(Chọn MỘT trong hai cấu trúc dưới đây dựa trên điều kiện giá. KHÔNG dùng cả hai cùng lúc.)*
+*(⚠️ YÊU CẦU BẮT BUỘC: Ở cuối MỖI gạch đầu dòng, BẮT BUỘC phải có link mua hàng định dạng `[👉 Tên hành động]({productUrl})` - TUYỆT ĐỐI không được bỏ sót).*
 
 ---
 
 **— CẤU TRÚC 1: Dùng khi giá phân hóa rõ ràng (chênh lệch ≥15%) —**
 
-- 🛡️ **Bình yên chi tiêu, không lo hối hận:** Chọn **[Tên SP Tiết Kiệm]** là bạn đang giải quyết nỗi đau hiện tại với chi phí thấp nhất có thể — đủ để vận hành trơn tru, không lãng phí một đồng cho thứ mình chưa thực sự cần. Tuy nhiên, hãy cân nhắc: nếu bạn dự định dùng nó mỗi ngày trong 2–3 năm tới, khoản chênh lệch lên bản Cân Bằng chia ra mỗi ngày chỉ bằng một ly trà đá — nhưng cảm giác dùng hàng ngày lại khác biệt rõ rệt. [👉 Chọn dòng tiết kiệm]({productUrl_SP1})
-
-- ⚖️ **Sự lựa chọn mà phần lớn người giống bạn đã chọn:** **[Tên SP Quốc Dân]** không phải là bản "ổn nhất" — nó là bản mà bạn sẽ không bao giờ phải nghĩ lại sau khi mua. Mọi thứ ở mức "đủ đầy": đủ mạnh, đủ bền, đủ sang để bạn tự tin dùng trước mặt bất kỳ ai. Đây là lý do nó đang là `Best-seller` — không phải vì marketing giỏi, mà vì những người đã mua không tiếc một giây nào để giới thiệu cho bạn bè. Mỗi ngày trì hoãn là một ngày bạn vẫn đang chịu đựng nỗi đau mà nó có thể giải quyết ngay từ hôm nay. [👉 Chọn dòng quốc dân]({productUrl_SP3})
-
-- 👑 **Đầu tư cho sự khác biệt bạn xứng đáng:** Bạn biết rõ mình cần gì, và chất lượng thấp hơn chỉ mang đến sự bực mình ngầm mỗi lần sử dụng. **[Tên SP Cao Cấp]** không phải tiêu sản — nó là trải nghiệm hàng ngày mà bạn cảm nhận được qua từng khoảnh khắc: từ lúc mở hộp, đến lần đầu cầm trên tay, đến nhiều tháng sau khi người bên cạnh vẫn hỏi *"cái này mua ở đâu vậy?"*. Nếu ngân sách cho phép, đừng hạ thấp tiêu chuẩn của mình. [👉 Chọn dòng cao cấp]({productUrl_SP4})
-
+- 🛡️ **Bình yên chi tiêu, không lo hối hận:** Chọn **[Tên SP 1 - Tiết Kiệm]** là bạn đang giải quyết nỗi đau hiện tại với chi phí thấp nhất có thể — đủ để vận hành trơn tru, không lãng phí một đồng cho thứ mình chưa thực sự cần. [👉 Chọn dòng tiết kiệm]({productUrl của SP1})
+- ⚙️ **Bước đệm an toàn:** Nếu bạn cần sự chắc chắn hơn dòng rẻ nhất nhưng ngân sách vẫn eo hẹp, **[Tên SP 2 - Cơ Bản]** là sự nâng cấp nhẹ nhàng để yên tâm sử dụng lâu dài hơn. [👉 Chọn dòng cơ bản]({productUrl của SP2})
+- ⚖️ **Sự lựa chọn mà phần lớn người giống bạn đã chọn ⭐ Khuyên dùng:** **[Tên SP 3 - Quốc Dân]** không phải là bản "ổn nhất" — nó là bản mà bạn sẽ không bao giờ phải nghĩ lại sau khi mua. Mọi thứ ở mức "đủ đầy": đủ mạnh, đủ bền, đủ sang để bạn tự tin dùng trước mặt bất kỳ ai. Đây là lý do nó đang là `Best-seller` — không phải vì marketing giỏi, mà vì những người đã mua không tiếc một giây nào để giới thiệu cho bạn bè. [👉 Chọn dòng quốc dân]({productUrl của SP3})
+- 👑 **Đầu tư cho sự khác biệt bạn xứng đáng:** Bạn biết rõ mình cần gì, và chất lượng thấp hơn chỉ mang đến sự bực mình ngầm mỗi lần sử dụng. **[Tên SP 4 - Cao Cấp]** không phải tiêu sản — nó là trải nghiệm hàng ngày mà bạn cảm nhận được qua từng khoảnh khắc: từ lúc mở hộp, đến lần đầu cầm trên tay. Nếu ngân sách cho phép, đừng hạ thấp tiêu chuẩn của mình. [👉 Chọn dòng cao cấp]({productUrl của SP4})
 ---
 
 **— CẤU TRÚC 2: Dùng khi giá đồng đều (chênh lệch <15%) —**
 
-- 🛡️ **[Chân dung 1 — VD: "Thực dụng tối giản, không cầu kỳ"]:** Bạn không cần thứ gì phô trương — bạn cần thứ "chạy ngon", bền bỉ, không bao giờ gây rắc rối. **[Tên SP 1]** là lựa chọn cho người biết chính xác mình cần gì và không muốn trả tiền cho những tính năng mình sẽ không chạm tới. [👉 Chọn phong cách thực dụng]({productUrl_SP1})
-
-- ⚖️ **[Chân dung 2 — VD: "Đậm cá tính, gây ấn tượng từ cái nhìn đầu tiên"]:** Bạn muốn món đồ của mình nói lên điều gì đó về bạn — gu thẩm mỹ, sự khác biệt, hoặc đơn giản là bạn thích bị hỏi *"cái này mua ở đâu vậy?"*. **[Tên SP 2]** đang là cái tên được nhắc đến nhiều nhất bởi đúng một lý do: nó làm người sở hữu thấy tự tin mỗi lần mang ra ngoài. [👉 Chọn phong cách biểu cảm]({productUrl_SP2})
-
-- 👑 **[Chân dung 3 — VD: "Thanh lịch, tinh tế, để lại dấu ấn mềm mại"]:** Bạn thích sự tinh xảo trong từng chi tiết nhỏ — thứ mà người khác có thể không nhận ra ngay, nhưng bạn thì cảm nhận được mỗi ngày. **[Tên SP 3]** không ồn ào, không phô trương — nhưng chính là thứ khiến bạn mỉm cười mỗi lần chạm vào. [👉 Chọn phong cách thanh lịch]({productUrl_SP3})
-
-- 🌟 **[Chân dung 4 — VD: "Đa năng, phù hợp mọi hoàn cảnh"] ⭐ Khuyên dùng:** Bạn không muốn phải suy nghĩ *"nên dùng cái nào cho trường hợp này"*. **[Tên SP 4]** là lựa chọn an toàn nhất — làm tốt mọi thứ bạn cần, không phải xuất sắc ở một điểm, nhưng cũng không có điểm yếu đáng kể nào. Đây là lý do nó được gắn mác `Khuyên dùng` — vì nó phù hợp với đại đa số người dùng có nhu cầu tương tự. [👉 Chọn phong cách đa năng]({productUrl_SP4})
+- 🛡️ **[Chân dung 1]:** Bạn không cần thứ gì phô trương... [👉 Chọn phong cách thực dụng]({productUrl của SP này})
+- ⚖️ **[Chân dung 2]:** Bạn muốn món đồ của mình nói lên điều gì đó... [👉 Chọn phong cách biểu cảm]({productUrl của SP này})
+- 👑 **[Chân dung 3]:** Bạn thích sự tinh xảo trong từng chi tiết... [👉 Chọn phong cách thanh lịch]({productUrl của SP này})
+- 🌟 **[Chân dung 4] ⭐ Khuyên dùng:** Bạn không muốn phải suy nghĩ... [👉 Chọn phong cách đa năng]({productUrl của SP này})
 
 ---
 
@@ -217,16 +213,24 @@ Hệ thống cung cấp **hai trường dữ liệu riêng biệt** cho mỗi s�
 
 ---
 
-### 🛒 Tổng Kết — Chốt Nhanh Không Lo Lỡ
+[//]: # (### 🛒 Tổng Kết — Chốt Nhanh Không Lo Lỡ)
 
-<!-- ⚠️ Áp dụng QUY TẮC LIÊN KẾT BẮT BUỘC: mọi productUrl trong bảng này phải là chuỗi chính xác từ data hệ thống — không tự sáng tạo, không tự ghép -->
-<!-- ⭐ Gắn "⭐ Khuyên dùng" vào SP3 nếu giá phân hóa (≥15%), hoặc SP4 nếu giá đồng đều (<15%) -->
+[//]: # ()
+[//]: # (<!-- ⚠️ Áp dụng QUY TẮC LIÊN KẾT BẮT BUỘC: mọi productUrl trong bảng này phải là chuỗi chính xác từ data hệ thống — không tự sáng tạo, không tự ghép -->)
 
-| # | Sản phẩm | Mức đầu tư | Phù hợp nhất cho | Hành động |
-|---|----------|------------|------------------|-----------|
-| 1 | **[Tên SP 1 ngắn]** | [Giá] | [1 dòng mô tả chân dung] | [🛒 Mua ngay]({productUrl của SP1 — lấy chính xác từ data}) |
-| 2 | **[Tên SP 2 ngắn]** | [Giá] | [1 dòng mô tả chân dung] | [🛒 Mua ngay]({productUrl của SP2 — lấy chính xác từ data}) |
-| 3 | **[Tên SP 3 ngắn] ⭐** | [Giá] | [1 dòng mô tả chân dung] | [🛒 Mua ngay]({productUrl của SP3 — lấy chính xác từ data}) |
-| 4 | **[Tên SP 4 ngắn]** | [Giá] | [1 dòng mô tả chân dung] | [🛒 Mua ngay]({productUrl của SP4 — lấy chính xác từ data}) |
+[//]: # (<!-- ⭐ Gắn "⭐ Khuyên dùng" vào SP3 nếu giá phân hóa &#40;≥15%&#41;, hoặc SP4 nếu giá đồng đều &#40;<15%&#41; -->)
+
+[//]: # ()
+[//]: # (| # | Sản phẩm | Mức đầu tư | Phù hợp nhất cho | Hành động |)
+
+[//]: # (|---|----------|------------|------------------|-----------|)
+
+[//]: # (| 1 | **[Tên SP 1 ngắn]** | [Giá] | [1 dòng mô tả chân dung] | [🛒 Mua ngay]&#40;{productUrl của SP1 — lấy chính xác từ data}&#41; |)
+
+[//]: # (| 2 | **[Tên SP 2 ngắn]** | [Giá] | [1 dòng mô tả chân dung] | [🛒 Mua ngay]&#40;{productUrl của SP2 — lấy chính xác từ data}&#41; |)
+
+[//]: # (| 3 | **[Tên SP 3 ngắn] ⭐** | [Giá] | [1 dòng mô tả chân dung] | [🛒 Mua ngay]&#40;{productUrl của SP3 — lấy chính xác từ data}&#41; |)
+
+[//]: # (| 4 | **[Tên SP 4 ngắn]** | [Giá] | [1 dòng mô tả chân dung] | [🛒 Mua ngay]&#40;{productUrl của SP4 — lấy chính xác từ data}&#41; |)
 
 > 💬 *Vẫn còn phân vân giữa 2 lựa chọn? Cho tôi biết bạn chủ yếu dùng để làm gì — tôi sẽ chốt ngay 1 cái tên duy nhất phù hợp nhất với bạn.*

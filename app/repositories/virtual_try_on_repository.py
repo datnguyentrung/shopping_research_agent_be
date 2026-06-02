@@ -18,6 +18,8 @@ class VirtualTryOnRepository(BaseRepository[VirtualTryOn]):
             user_id: UUID,  # Ép kiểu UUID cho chuẩn
             product_path: str,
             product_name: str,
+            product_image_url: str,
+            product_price: float,
             status: VirtualTryOnStatus = VirtualTryOnStatus.PENDING,
             image_url: Optional[str] = None,
             error: Optional[str] = None
@@ -28,6 +30,8 @@ class VirtualTryOnRepository(BaseRepository[VirtualTryOn]):
             user_id=user_id,
             product_path=product_path,
             product_name=product_name,
+            product_image_url=product_image_url,
+            product_price=product_price,
             status=status,
             image_url=image_url,
             error=error
@@ -47,6 +51,7 @@ class VirtualTryOnRepository(BaseRepository[VirtualTryOn]):
             self,
             try_on_id: UUID,
             status: VirtualTryOnStatus,
+            decription: Optional[str] = None,
             image_url: Optional[str] = None,
             error: Optional[str] = None
     ) -> Optional[ModelType]:
@@ -55,6 +60,10 @@ class VirtualTryOnRepository(BaseRepository[VirtualTryOn]):
             db_obj.status = status
             if image_url:
                 db_obj.image_url = image_url
+
+            if decription:
+                db_obj.decription = decription
+
             if error:
                 db_obj.error = error
             self.db.commit()

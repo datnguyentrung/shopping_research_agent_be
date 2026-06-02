@@ -24,10 +24,11 @@ router = APIRouter()
 @router.post("/fire")
 async def fire_vto_request(
         background_tasks: BackgroundTasks,  # Thêm BackgroundTasks
-        person_image_file: UploadFile = File(...),
-        product_file_path: str = Form(...),
-        product_url: str = Form(...),
-        product_name: str = Form(...),
+        person_image_file: UploadFile = File(...), # File ảnh người dùng upload lên
+        product_file_path: str = Form(...), # Đường dẫn ảnh sản phẩm
+        product_url: str = Form(...),   # Link đến sản phẩm
+        product_name: str = Form(...),  # Tên sản phẩm
+        product_price: float | None = Form(None), # Giá sản phẩm
         db: Session = Depends(get_db_session),
         current_user_id = Depends(get_current_user_optional)
 ):
@@ -56,6 +57,8 @@ async def fire_vto_request(
         user_id=current_user_id,
         product_path=product_url,
         product_name=product_name,
+        product_image_url=garment_path,
+        product_price=product_price,
         status=VirtualTryOnStatus.PENDING
     )
 

@@ -2,6 +2,7 @@
 Shopping Research Agent API
 Main application entry point with FastAPI configuration.
 """
+import asyncio
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -50,7 +51,7 @@ async def lifespan(app: FastAPI):
 
     try:
         logger.info("⏳ Initializing Query Category Classifier...")
-        init_classifier_model()
+        await asyncio.to_thread(init_classifier_model)
         logger.info("✅ All models initialized successfully!")
     except Exception as e:
         logger.error(f"❌ Initialization failed: {str(e)}")
@@ -68,7 +69,7 @@ async def lifespan(app: FastAPI):
         # KHỐI KHỞI TẠO NEO4J ĐƯỢC THÊM VÀO ĐÂY
     try:
         logger.info("⏳ Connecting to Neo4j...")
-        Neo4jClient.connect()
+        await asyncio.to_thread(Neo4jClient.connect)
         logger.info("✅ Neo4j connected successfully!")
     except Exception as e:
         logger.error(f"❌ Neo4j connection failed: {str(e)}")
@@ -111,6 +112,12 @@ async def lifespan(app: FastAPI):
     yield  # Ứng dụng hoạt động tại điểm này
 
     logger.info("🛑 Shutting down Shopping Research Agent API...")
+
+    try:
+        scheduler.shutdown()  # THÊM DÒNG NÀY
+        logger.info("✅ Background Scheduler stopped")
+    except Exception as e:
+        logger.error(f"❌ Error stopping Scheduler: {str(e)}")
 
     try:
         logger.info("⏳ Closing Neo4j connection...")
