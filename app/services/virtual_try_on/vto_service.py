@@ -75,7 +75,7 @@ async def run_vto_background_task(
         # ==========================================
         if not result_data_uri:
             logger.info(
-                f"🚨 [{request_id}] Toàn bộ đầu phát Gemini/Imagen thất bại hoặc cạn tài nguyên. Chuyển sang phương án cuối cùng: FLUX.2 Klein...")
+                f"🚨 [{request_id}] Sử dụng model FLUX.2 Klein 4B từ OpenRouter làm tính năng này...")
 
             person_b64 = encode_image_to_base64(person_path)
             garment_b64 = encode_image_to_base64(garment_path)
@@ -103,7 +103,7 @@ async def run_vto_background_task(
                 result_data_uri = response_message.images[0]['image_url']['url']
 
         if not result_data_uri:
-            raise ValueError("Cả hệ thống Gemini và Flux cứu cánh đều không thể trả về ảnh.")
+            raise ValueError("Flux không thể trả về ảnh.")
 
         folder = str(user_id) if user_id else "guests"
         public_image_url = await upload_base64_to_supabase(folder, result_data_uri)

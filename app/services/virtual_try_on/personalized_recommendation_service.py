@@ -279,6 +279,18 @@ async def get_personalized_outfit_recommendations_stream(
     person_context = f"{ai_analysis.get('person_body_type', '')} {ai_analysis.get('person_skin_tone', '')}".strip()
     graph_reasoning = ai_analysis.get("graph_reasoning", "")
 
+    # ==========================================
+    # CƠ CHẾ BẢO VỆ: SANITIZE LLM OUTPUT
+    # ==========================================
+    def _clean_llm_keyword(kw: str | None) -> str | None:
+        if not kw:
+            return None
+        kw_clean = str(kw).strip().lower()
+        # Danh sách các rác LLM hay nhét vào
+        if kw_clean in ["", "n/a", "none", "null", "không", "không có", "undefined", "unknown"]:
+            return None
+        return str(kw).strip()
+
     # ── STEP 4: Cấu hình Khởi tạo Queue & Workers thực thi song song ──
     yield A2UIChunk(
         a2ui={
@@ -320,9 +332,11 @@ async def get_personalized_outfit_recommendations_stream(
     async def producer_task():
         tasks = []
 
-        ai_upper = ai_analysis.get("search_query_upper")
-        ai_lower = ai_analysis.get("search_query_lower")
-        ai_other = ai_analysis.get("search_query_other")
+        # Áp dụng hàm bảo vệ ngay khi lấy data
+        ai_upper = _clean_llm_keyword(ai_analysis.get("search_query_upper"))
+        ai_lower = _clean_llm_keyword(ai_analysis.get("search_query_lower"))
+        ai_other = _clean_llm_keyword(ai_analysis.get("search_query_other"))
+        # ==========================================
 
         safe_prod_name = product_name if product_name else "trang phục của bạn"
 
