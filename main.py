@@ -93,7 +93,7 @@ async def lifespan(app: FastAPI):
         scheduler.add_job(
             GraphAnalyticsService.run_collaborative_filtering_job,
             'interval',
-            minutes=10,  # Cứ đúng 10 phút chạy 1 lần
+            minutes=60,  # Cứ đúng 10 phút chạy 1 lần
             id='graph_analytics_interval'
         )
 

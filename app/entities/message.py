@@ -8,7 +8,11 @@ class Message(Base):
     __tablename__ = 'messages'
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    conversation_id = Column(String(255), ForeignKey('conversations.id', ondelete='CASCADE'), index=True)
+    conversation_id = Column(
+        String(255),
+        ForeignKey('conversations.id', ondelete='CASCADE'),
+        index=True
+    )
     sender = Column(String(50)) # 'user' hoặc 'assistant'
     content = Column(Text, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())

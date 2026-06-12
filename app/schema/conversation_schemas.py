@@ -13,6 +13,6 @@ class ConversationResponse(Time):
     # from_attributes=True là BẮT BUỘC để Pydantic tự động map từ SQLAlchemy model
     model_config = ConfigDict(populate_by_name=True, alias_generator=to_camel, from_attributes=True)
 
-    id: str
+    id: UUID
     user_id: UUID | None  # Đổi thành UUID | None vì DB của bạn định nghĩa thế
     title: str

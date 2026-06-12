@@ -37,7 +37,14 @@ def build_attribute_questions(category_id: str, trace_id: str | None = None) -> 
         category_attribute_repo = CategoryAttributeRepository(db)
         db_attributes = category_attribute_repo.get_inherited_attributes_cte([str(category_id)])
 
-        attributes_data = []
+        attributes_data = [
+            {
+                "id": random.randint(1000, 9999),
+                "name": "Bạn đang tìm trang phục cho Nam hay Nữ ạ?",
+                "options": ["Nam", "Nữ"],
+            }
+        ]
+
         if db_attributes:
             selected_attributes = [db_attributes[0]]
             remaining_attributes = db_attributes[1:]

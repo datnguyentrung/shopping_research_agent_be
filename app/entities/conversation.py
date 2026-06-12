@@ -9,9 +9,9 @@ class Conversation(Base):
     __tablename__ = 'conversations'
 
     # Có thể dùng string session_id của bạn hoặc chuyển sang UUID chuẩn
-    id = Column(String(255), primary_key=True, index=True)
+    id = Column(UUID(as_uuid=True), primary_key=True, index=True)
     user_id = Column(UUID(as_uuid=True), ForeignKey('users.id', ondelete='CASCADE'),
-                     nullable=True)  # Có thể null nếu user chưa đăng nhập
+                     nullable=True, index=True)  # Có thể null nếu user chưa đăng nhập
     title = Column(String(255), default='Cuộc hội thoại mua sắm')
 
     # Giữ lại cột này để lưu trạng thái mua sắm (nhưng KHÔNG LƯU chat_history ở đây nữa)
@@ -22,7 +22,10 @@ class Conversation(Base):
 
     # Relationship
     user = relationship("User", back_populates="conversations")
-    messages = relationship("Message", back_populates="conversation", cascade="all, delete-orphan")
+    messages = relationship(
+        "Message",
+        back_populates="conversation",
+        cascade="all, delete-orphan")
 
     # Index
     __table_args__ = (

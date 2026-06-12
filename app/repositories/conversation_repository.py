@@ -16,6 +16,20 @@ class ConversationRepository(BaseRepository[Conversation]):
     def __init__(self, db: Session):
         super().__init__(db, Conversation)
 
+    def delete_conversation(self, session_id: UUID, user_id: UUID) -> None:
+        """Tận dụng tối đa đơn Index trên user_id bằng cách SELECT trước, DELETE sau."""
+        # Bước 1: Tìm kiếm (Database dùng index user_id để lọc)
+        conversation = self.db.query(Conversation).filter(
+            Conversation.user_id == user_id,  # Đưa cột có Index lên trước
+            Conversation.id == session_id
+        ).first()
+
+        # Bước 2: Xóa bằng Khóa chính (Tối ưu lock, an toàn tuyệt đối)
+        if conversation:
+            self.db.delete(conversation)
+            self.db.commit()
+
+
     def upsert_conversation(self, session_id: str, state_blob: ShoppingState, title: str,
                             user_id: Optional[UUID] = None) -> None:
         """

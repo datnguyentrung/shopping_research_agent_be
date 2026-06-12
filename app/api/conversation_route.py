@@ -1,9 +1,12 @@
-from fastapi import APIRouter, Query, Depends
+from typing import Optional
+
+from fastapi import APIRouter, Query, Depends, HTTPException
+from sqlalchemy import Boolean
 from sqlalchemy.orm import Session
 from uuid import UUID
 
 # Import 2 hàm xịn bạn vừa viết
-from app.core.security import get_db_session
+from app.core.security import get_db_session, get_current_user_optional
 from app.repositories.conversation_repository import ConversationRepository
 from app.schema.conversation_schemas import ConversationResponse
 from app.schema.page_schema import PageResponse
@@ -44,3 +47,24 @@ async def list_conversations_by_user_id(
         offset=offset,
         has_next=(offset + limit) < total
     )
+
+@router.delete("/{conversation_id}", response_model=bool)
+async def delete_conversation(
+        conversation_id: UUID,  # Tên biến ở đây bắt buộc phải TRÙNG với tên trong ngoặc nhọn {conversation_id}
+        current_user: Optional[UUID] = Depends(get_current_user_optional),
+        db: Session = Depends(get_db_session),
+) -> bool:
+    if not current_user:
+        raise HTTPException(
+            status_code=401,
+            detail="Bạn cần đăng nhập để thực hiện hành động này."
+        )
+
+    repo = ConversationRepository(db)
+    try:
+        repo.delete_conversation(conversation_id, current_user)
+        return True
+    except Exception as e:
+        # Log lỗi nếu cần thiết
+        print(f"Error deleting conversation: {e}")
+        return False
