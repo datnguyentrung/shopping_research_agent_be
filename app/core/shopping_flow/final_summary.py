@@ -158,25 +158,26 @@ async def generate_final_summary_with_llm(
     )
 
     try:
-        stream_count = 0
-        async for text_chunk in generate_final_summary_stream(prompt):
-            stream_count += 1
-            if text_chunk:
-                yield MessageChunk(content=text_chunk)
-            # Dynamic progress: Từ offset+18% đến offset+28%
-            if stream_count % 10 == 0:
-                progress = min(progress_offset + 28, progress_offset + 18 + (stream_count // 5))
-                yield A2UIChunk(
-                    a2ui={
-                        "type": "a2ui_processing_status",
-                        "data": {
-                            "statusText": f"✍️ AI đang viết... ({stream_count} đoạn)",
-                            "progressPercent": progress,
-                        },
-                    }
-                )
+        # BỎ async for. Gọi hàm và đợi nó trả về cục Dict hoàn chỉnh
+        final_summary_dict = await generate_final_summary_stream(prompt)
+
+        # Cập nhật thanh tiến trình lên thẳng 28% vì đã xử lý xong
+        yield A2UIChunk(
+            a2ui={
+                "type": "a2ui_processing_status",
+                "data": {
+                    "statusText": "✍️ AI đã chốt xong báo cáo...",
+                    "progressPercent": min(progress_offset + 28, 94),
+                },
+            }
+        )
+
+        # Bắn thẳng dữ liệu JSON về UI (Tùy thuộc Frontend của bạn parse data này thế nào)
+        yield MessageChunk(content=json.dumps(final_summary_dict, ensure_ascii=False))
+
     except Exception as exc:
         print(f"Error generating final summary: {exc}")
+        import traceback
         traceback.print_exc()
         yield MessageChunk(
             content="\n\n*Hệ thống đang quá tải, không thể tạo báo cáo tóm tắt lúc này. Bạn vui lòng xem lại danh sách ở trên nhé!*"

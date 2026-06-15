@@ -3,22 +3,6 @@ from typing import Union
 from app.schema.product_schemas import CapturedData
 from app.models.ui_chunks import A2UIChunk
 
-
-def build_questionnaire_chunk(attr: dict, allow_multiple: bool = True) -> A2UIChunk:
-    """Build question payload for FE questionnaire widget."""
-    return A2UIChunk(
-        a2ui={
-            "type": "a2ui_questionnaire",
-            "data": {
-                "title": f"{attr['name']}",
-                "allowMultiple": allow_multiple,
-                "options": attr["options"],
-                "attributeId": attr["id"],
-            },
-        }
-    )
-
-
 def build_interactive_product_chunk(product_data: Union[dict, CapturedData]) -> A2UIChunk:
     """Normalize product shape and emit card payload for swipe UI."""
     if isinstance(product_data, dict):

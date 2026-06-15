@@ -1,10 +1,10 @@
 import json
-import logging
 import os
 from datetime import datetime
 from functools import lru_cache
 from typing import Any
-
+from google.adk.agents.callback_context import CallbackContext
+from google.adk.tools import BaseTool
 
 _TRUE_VALUES = {"1", "true", "yes", "y", "on"}
 
@@ -73,3 +73,34 @@ def trace_print(trace_id: str, component: str, stage: str, **details: Any) -> No
     if details:
         print(json.dumps(details, ensure_ascii=False, indent=2, default=str))
 
+
+def before_tool_callback(tool: BaseTool, arguments: dict[str, Any], context: CallbackContext) -> None:
+    """
+    Callback này tự động chạy ngay TRƯỚC KHI agent thực thi một tool.
+    Ta dùng nó để stream UI chunk về cho Frontend.
+    """
+    ui_chunk = None
+
+    # Google ADK Tool object thường có thuộc tính .name hoặc .metadata.name
+    # Anh check lại chính xác thuộc tính định danh tên tool của BaseTool nhé
+    tool_name = getattr(tool, "name", None)
+
+    if tool_name == "analyze_and_categorize_request":
+        ui_chunk = {
+            "type": "a2ui",
+            "a2ui": {
+                "type": "a2ui_processing_status",
+                "data": {"statusText": "Đang bóc tách yêu cầu và tra cứu danh mục...", "progressPercent": 12}
+            }
+        }
+    elif tool_name == "search_and_rank_products":
+        ui_chunk = {
+            "type": "a2ui",
+            "a2ui": {
+                "type": "a2ui_processing_status",
+                "data": {"statusText": "Lục lọi hàng ngàn kho hàng tìm sản phẩm...", "progressPercent": 60}
+            }
+        }
+
+    if ui_chunk:
+        print(f"UI_UPDATE: {json.dumps(ui_chunk, ensure_ascii=False)}")

@@ -1,102 +1,51 @@
-import uuid
-from datetime import datetime, timezone
-from typing import Optional
-from uuid import UUID
+from google.adk.agents import LlmAgent
 
-from app.memory.session_store import get_or_create_state, save_state
-from app.models.ui_chunks import ChatRequest, MessageChunk, A2UIChunk
+from app.core.shopping_flow.handlers.category_drilldown import category_drilldown_handler
+from app.core.shopping_flow.handlers.product_swipe import handle_product_swipe_action
+from app.core.shopping_flow.handlers.questionnaire import questionnaire_handler
+from app.utils.trace_log import before_tool_callback
 
-# Import các Nodes của bạn
-from app.core.shopping_flow.handlers.initial import adk_initial_node
-from app.core.shopping_flow.handlers.category_drilldown import adk_category_drilldown_node
-from app.core.shopping_flow.handlers.questionnaire import adk_questionnaire_node
-from app.core.shopping_flow.handlers.product_swipe import adk_product_swipe_node
-from app.services.lite_llm.intent_analyzer_service import analyze_user_intent
+# Import toàn bộ 4 công cụ (FunctionTools) sạch sẽ anh em mình đã refactor
+from app.core.shopping_flow.handlers.initial import (
+    analyze_and_categorize_request,
+    search_and_rank_products
+)
 
 
-async def run_shopping_orchestrator(payload: ChatRequest, user_id: Optional[UUID] = None):
-    session_id = getattr(payload, "sessionId", None)
-    is_new_session = False
+# ==========================================
+# CONSTANT: SYSTEM INSTRUCTION SIÊU VIỆT
+# ==========================================
+ORCHESTRATOR_INSTRUCTION = """
+Bạn là Shopping Research Agent Orchestrator cấp cao. Nhiệm vụ của bạn là hỗ trợ khách hàng tìm kiếm, khảo sát nhu cầu, lọc và chốt sản phẩm thời trang phù hợp nhất.
 
-    if not session_id:
-        session_id = str(uuid.uuid4())
-        is_new_session = True
+Bạn có quyền truy cập vào bộ công cụ (Tools) sau và phải tự phân tích câu thoại hoặc Event Payload của user để kích hoạt:
 
-    effective_user_id = user_id
-    if not effective_user_id and payload.hidden_events and isinstance(payload.hidden_events.payload, dict):
-        # Thử tìm userId trong hidden_events.payload
-        uid_str = payload.hidden_events.payload.get("userId") or payload.hidden_events.payload.get("user_id")
-        if uid_str:
-            try:
-                effective_user_id = UUID(uid_str)
-            except:
-                pass
+1. `analyze_and_categorize_request`: Dùng ngay khi user bắt đầu một câu thoại tìm kiếm mới để phân tích ý định và lấy danh mục cha.
+2. `category_drilldown_handler`: Dùng khi hệ thống cần đào sâu danh mục con từ lựa chọn của user (khi tool trả về trạng thái 'continue_drilldown').
+3. `questionnaire_handler`: Dùng để xử lý các câu hỏi khảo sát thuộc tính chi tiết (giá, size, màu, brand) khi chạm lá danh mục.
+4. `handle_product_swipe_action`: Dùng NGAY LẬP TỨC khi nhận được tương tác Like/Dislike/Swipe từ giao diện hoặc câu thoại chê/khen sản phẩm cụ thể của khách.
 
-    # get_or_create_state đã xử lý user_id bên trong
-    state = await get_or_create_state(session_id, user_id)
+NGUYÊN TẮC QUẢN LÝ LUỒNG TỰ ĐỘNG:
+- Toàn bộ dữ liệu giỏ hàng, danh sách yêu thích (whitelist/blacklist) và pending_products đều nằm trong `context.session_data`.
+- Hãy đọc kỹ kết quả trả về của từng Tool (Payload Return) để biết bước tiếp theo phải làm gì (Ví dụ: Nếu tool swipe báo 'dislike_and_trigger_research', hãy chủ động gọi lại `search_and_rank_products` với từ khóa mới).
+- Nếu phát hiện `len(context.session_data.get('whitelist', [])) >= 5` hoặc khi người dùng nói 'Tổng hợp cho tôi', hãy đưa ra câu thoại chốt hạ và tổng kết báo cáo tư vấn chuyên sâu cho khách hàng.
+"""
 
-    # Ép kiểu user_id vào state để các Handler sử dụng
-    state["user_id"] = str(effective_user_id) if effective_user_id else None
+# ==========================================
+# KHỞI TẠO ORCHESTRATOR CHÍNH (SINGLE CORE)
+# ==========================================
+# Đưa toàn bộ công cụ vào một Agent duy nhất để LLM tự do điều phối linh hoạt (Intent-Driven)
 
-    state["current_message"] = (payload.message or "").strip()
-    state["hidden_action"] = payload.hidden_events.action if payload.hidden_events else None
-    state["hidden_payload"] = payload.hidden_events.payload if payload.hidden_events else None
-
-    keyword = state.get("vi_keyword") or state.get("original_keyword")
-    conversation_title = f"Tìm kiếm: {keyword}" if keyword else "Cuộc hội thoại mua sắm"
-
-    if is_new_session:
-        yield A2UIChunk(a2ui={"type": "a2ui_session_init",
-                              "data": {
-                                  "sessionId": session_id,
-                                  "title": conversation_title,
-                                  "createdAt": datetime.now(timezone.utc).isoformat(),
-                              }})
-
-    current_phase = state.get("phase", "INIT")
-    node_runner = None
-
-    if state["hidden_action"]:
-        if state["hidden_action"] == "PRODUCT_FEEDBACK" or current_phase == "PRODUCT_SWIPE":
-            node_runner = adk_product_swipe_node(state)
-        elif state["hidden_action"] in ["SUBMIT_SURVEY", "SKIP_SURVEY"]:
-            if current_phase == "CATEGORY_DRILLDOWN":
-                node_runner = adk_category_drilldown_node(state)
-            elif current_phase == "QUESTIONNAIRE":
-                node_runner = adk_questionnaire_node(state)
-
-    elif state["current_message"]:
-        yield A2UIChunk(a2ui={"type": "a2ui_processing_status",
-                              "data": {"statusText": "🧠 Đang phân tích yêu cầu của bạn...", "progressPercent": 1}})
-
-        intent_data = await analyze_user_intent(state["current_message"])
-
-        if intent_data.get("intent") == "start_new_search":
-            clean_keyword = intent_data.get("keyword") or state["current_message"]
-            state["original_keyword"] = clean_keyword
-            state["current_message"] = clean_keyword
-            state["phase"] = "INIT"
-            node_runner = adk_initial_node(state)
-        else:
-            reply = intent_data.get("reply_text", "Chào bạn! Mình có thể giúp gì cho bạn hôm nay?")
-            yield MessageChunk(content=reply)
-            await save_state(session_id, state)
-            return
-    else:
-        yield MessageChunk(content="Mình chưa nhận được thông tin, bạn hãy thử lại nhé.")
-        return
-
-    if node_runner:
-        async for output in node_runner:
-            if isinstance(output, dict) and "state_update" in output:
-                updated = output["state_update"]
-
-                # Bảo vệ user_id không bị node ghi đè
-                preserved_user_id = state.get("user_id")
-                state.update(updated)
-                if preserved_user_id and not state.get("user_id"):
-                    state["user_id"] = preserved_user_id
-
-                await save_state(session_id, state)
-            else:
-                yield output
+shopping_orchestrator = LlmAgent(
+    name="ShoppingOrchestrator",
+    model="gemini-2.5-flash",  # Giữ nguyên model của anh
+    instruction=ORCHESTRATOR_INSTRUCTION,
+    tools=[
+        analyze_and_categorize_request,
+        search_and_rank_products,
+        category_drilldown_handler,
+        questionnaire_handler,
+        handle_product_swipe_action
+    ],
+    before_tool_callback=before_tool_callback  # Đăng ký callback hiển thị UX Progress Bar
+)

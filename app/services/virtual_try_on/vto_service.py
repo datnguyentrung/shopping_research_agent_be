@@ -4,6 +4,7 @@ import asyncio
 import logging
 from uuid import UUID
 
+from google.genai import types
 from openai import OpenAI
 
 from app.entities.virtual_try_on import VirtualTryOnStatus
@@ -14,7 +15,7 @@ from app.services.supabase_storage_service import upload_base64_to_supabase
 from app.services.virtual_try_on.vto_ws_manager import vto_ws_manager
 from app.core.config import settings
 
-# ---> THÊM IMPORT HÀM VISION AGENT CỦA BẠN VÀO ĐÂY <---
+from app.core.artifacts import artifact_service
 from app.services.lite_llm.garment_analyzer_service import generate_dynamic_garment_des
 
 logger = logging.getLogger(__name__)
@@ -31,7 +32,7 @@ def encode_image_to_base64(image_path: str) -> str:
 
 
 # ==========================================
-# BACKGROUND TASK: FLUX.2 KLEIN + VISION AGENT
+# BACKGROUND TASK: FLUX.2 KLEIN + VISION AGENT + ADK ARTIFACTS
 # ==========================================
 async def run_vto_background_task(
         user_id: str,
@@ -73,50 +74,67 @@ async def run_vto_background_task(
         # ==========================================
         # DÙNG FLUX (OPENROUTER)
         # ==========================================
-        if not result_data_uri:
-            logger.info(
-                f"🚨 [{request_id}] Sử dụng model FLUX.2 Klein 4B từ OpenRouter làm tính năng này...")
+        logger.info(f"🚨 [{request_id}] Sử dụng model FLUX.2 Klein 4B từ OpenRouter làm tính năng này...")
 
-            person_b64 = encode_image_to_base64(person_path)
-            garment_b64 = encode_image_to_base64(garment_path)
+        person_b64 = encode_image_to_base64(person_path)
+        garment_b64 = encode_image_to_base64(garment_path)
 
-            prompt_content = [
-                {"type": "text", "text": vto_instruction},
-                {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{person_b64}"}},
-                {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{garment_b64}"}}
-            ]
+        prompt_content = [
+            {"type": "text", "text": vto_instruction},
+            {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{person_b64}"}},
+            {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{garment_b64}"}}
+        ]
 
-            def call_openrouter():
-                return client.chat.completions.create(
-                    model="black-forest-labs/flux.2-klein-4b",
-                    messages=[{"role": "user", "content": prompt_content}],
-                    extra_body={"modalities": ["image"]}
-                )
+        def call_openrouter():
+            return client.chat.completions.create(
+                model="black-forest-labs/flux.2-klein-4b",
+                messages=[{"role": "user", "content": prompt_content}],
+                extra_body={"modalities": ["image"]}
+            )
 
-            response = await asyncio.to_thread(call_openrouter)
-            response_message = response.choices[0].message
-            message_dict = response_message.model_dump()
+        response = await asyncio.to_thread(call_openrouter)
+        response_message = response.choices[0].message
+        message_dict = response_message.model_dump()
 
-            if "images" in message_dict and message_dict["images"]:
-                result_data_uri = message_dict["images"][0].get('image_url', {}).get('url')
-            elif getattr(response_message, 'images', None):
-                result_data_uri = response_message.images[0]['image_url']['url']
+        if "images" in message_dict and message_dict["images"]:
+            result_data_uri = message_dict["images"][0].get('image_url', {}).get('url')
+        elif getattr(response_message, 'images', None):
+            result_data_uri = response_message.images[0]['image_url']['url']
 
         if not result_data_uri:
             raise ValueError("Flux không thể trả về ảnh.")
 
+        # ==========================================
+        # [NEW] XỬ LÝ ẢNH BẰNG ADK ARTIFACT SERVICE
+        # ==========================================
+        # Tách lấy bytes thuần từ Data URI do OpenRouter trả về
+        encoded_data = result_data_uri.split(",", 1)[1] if "," in result_data_uri else result_data_uri
+        image_bytes = base64.b64decode(encoded_data)
+
+        # Chuyển thành định dạng chuẩn của ADK (types.Part)
+        artifact_part = types.Part.from_bytes(data=image_bytes, mime_type="image/jpeg")
+
+        # Phân loại thư mục lưu trữ theo user_id
         folder = str(user_id) if user_id else "guests"
-        public_image_url = await upload_base64_to_supabase(folder, result_data_uri)
+        filename = f"{folder}/vto_{try_on_id.hex}.jpg"
+
+        # Giao việc quản lý, upload, và versioning cho ArtifactService
+        saved_artifact = await artifact_service.save_artifact(
+            filename=filename,
+            artifact=artifact_part
+        )
+
+        # URI trả về từ ArtifactService chính là Public URL
+        public_image_url = saved_artifact.uri
 
         # ==========================================
-        # ĐỒNG BỘ KẾT QUẢ RA DATABASE & WS (GIỮ NGUYÊN)
+        # ĐỒNG BỘ KẾT QUẢ RA DATABASE & WS
         # ==========================================
         with SessionLocal() as db:
             repo = VirtualTryOnRepository(db)
             repo.update_status(
                 try_on_id=try_on_id,
                 status=VirtualTryOnStatus.COMPLETED,
-                # Thay cục Base64 nặng nề bằng URL nhẹ hều
                 image_url=public_image_url,
                 description=marketing_message
             )
@@ -126,7 +144,6 @@ async def run_vto_background_task(
             request_id=request_id,
             updates={
                 "status": "completed",
-                # Truyền URL cho WebSocket bắn về Frontend
                 "result_url": public_image_url,
                 "marketing_message": marketing_message
             }

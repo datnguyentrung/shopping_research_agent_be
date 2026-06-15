@@ -30,31 +30,6 @@ class ConversationRepository(BaseRepository[Conversation]):
             self.db.commit()
 
 
-    def upsert_conversation(self, session_id: str, state_blob: ShoppingState, title: str,
-                            user_id: Optional[UUID] = None) -> None:
-        """
-        Lưu hoặc cập nhật state vào PostgreSQL dưới dạng JSONB.
-        user_id: UUID của user đã đăng nhập, None nếu guest.
-        """
-        stmt = insert(Conversation).values(
-            id=session_id,
-            user_id=user_id,
-            title=title,
-            state_blob=state_blob
-        )
-
-        stmt = stmt.on_conflict_do_update(
-            index_elements=['id'],
-            set_={
-                'state_blob': stmt.excluded.state_blob,
-                'updated_at': func.now(),
-                'title': stmt.excluded.title,
-            }
-        )
-
-        self.db.execute(stmt)
-        self.db.commit()
-
     def get_conversation_state(self, session_id: str) -> ShoppingState | None:
         # Cập nhật luôn hàm này sang cú pháp 2.0 cho đồng bộ
         stmt = select(Conversation).where(Conversation.id == session_id)
