@@ -4,7 +4,7 @@ import joblib
 import torch
 from transformers import AutoTokenizer, AutoModelForSequenceClassification
 
-MODEL_PATH = r'D:\Thực tập MB\models\query_category_classifier_v4\query_category_classifier'
+MODEL_PATH = r'D:\Thuc_tap_MB\models\query_category_classifier_v4\query_category_classifier'
 
 # Khai báo các biến global nhưng chưa khởi tạo
 tokenizer = None
@@ -86,6 +86,78 @@ def classify_keyword_topk(text: str, k: int = 3):
         print(f"   - Top {rank}: {res['category_name']} (ID: {res['category_id']}, Score: {res['score']:.2%})")
 
     return results
+
+
+def classify_keyword_topk_hybrid(text: str, k: int = 3, confidence_threshold: float = 0.3):
+    """Hybrid classifier: RoBERTa trước, LLM fallback cho kết quả thấp.
+
+    Parameters
+    ----------
+    text : str
+        Search query cần phân loại.
+    k : int
+        Số kết quả trả về.
+    confidence_threshold : float
+        Nếu top-1 score >= threshold → trả luôn kết quả RoBERTa.
+        Nếu < threshold → gọi LLM fallback để phân loại lại.
+
+    Returns
+    -------
+    list[dict] — [{"category_id", "category_name", "score"}, ...]
+    """
+    # Fast path: RoBERTa
+    roberta_results = classify_keyword_topk(text, k=k)
+
+    # Nếu top-1 confidence đủ cao → trả luôn
+    if roberta_results and roberta_results[0]["score"] >= confidence_threshold:
+        return roberta_results
+
+    # Slow path: LLM fallback
+    print(f"⚠️ RoBERTa low confidence ({roberta_results[0]['score']:.2%}). Triggering LLM fallback...")
+    try:
+        from app.utils.training_model.llm_fallback_classifier import LLMFallbackClassifier
+
+        llm = LLMFallbackClassifier(batch_size=1, score_threshold=0.5)
+
+        # Lấy danh sách category hợp lệ từ model
+        valid_ids = [str(c) for c in label_encoder.classes_] if label_encoder else []
+
+        # Lấy category tree info
+        category_csv = os.path.join(
+            os.path.dirname(MODEL_PATH), '..', '..', '..', 'data', 'category.csv'
+        )
+        cat_tree = {}
+        if os.path.exists(category_csv):
+            from app.utils.training_model.augment_with_gemini import load_category_tree_for_augment
+            cat_tree = load_category_tree_for_augment(category_csv)
+
+        results = llm.classify_batch(
+            queries=[text],
+            valid_category_ids=valid_ids,
+            category_tree_info=cat_tree,
+        )
+
+        if results:
+            llm_results = []
+            for idx, cid, conf in results:
+                if label_encoder:
+                    pred_internal_id = label_encoder.transform([cid])[0]
+                    cat_name = model.config.id2label.get(pred_internal_id, cid)
+                else:
+                    cat_name = cid
+                llm_results.append({
+                    "category_id": cid,
+                    "category_name": cat_name,
+                    "score": conf,
+                })
+            print(f"🤖 LLM fallback result: {llm_results[0]['category_name']} ({llm_results[0]['score']:.2%})")
+            return llm_results[:k]
+
+    except Exception as e:
+        print(f"⚠️ LLM fallback failed: {e}")
+
+    # Ultimate fallback: trả RoBERTa result dù confidence thấp
+    return roberta_results
 
 
 # ==========================================

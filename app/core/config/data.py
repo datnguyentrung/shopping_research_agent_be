@@ -2,7 +2,7 @@ import json
 import os
 
 # Sử dụng đường dẫn tuyệt đối tĩnh (Hardcoded Absolute Path)
-root_path = r"D:\Thực tập MB\Shopping_Research_Agent_V1_3\data"
+root_path = r"D:\Thuc_tap_MB\Shopping_Research_Agent_V1_3\data"
 
 # Mở file và đọc dữ liệu
 # Lưu ý: Luôn dùng encoding='utf-8' để Python đọc đúng tiếng Việt có dấu

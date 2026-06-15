@@ -5,8 +5,8 @@ import pandas as pd
 
 logger = logging.getLogger(__name__)
 
-CLEANNED_TRAINING_DATA_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_3\data\cleaned_training_data.csv'
-ADDITIONAL_TRAINING_DATA_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_3\data\additional_training_data.csv'
+CLEANNED_TRAINING_DATA_PATH = r'D:\Thuc_tap_MB\Shopping_Research_Agent_V1_3\data\cleaned_training_data.csv'
+ADDITIONAL_TRAINING_DATA_PATH = r'D:\Thuc_tap_MB\Shopping_Research_Agent_V1_3\data\additional_training_data.csv'
 
 def add_additional_data_to_cleaned(drop_duplicates: bool = True) -> None:
     """Thêm dữ liệu từ `additional_training_data.csv` vào `cleaned_training_data.csv`.
@@ -35,6 +35,7 @@ def add_additional_data_to_cleaned(drop_duplicates: bool = True) -> None:
 
     # Đảm bảo các cột quan trọng tồn tại (tránh lỗi do format khác)
     required_cols = {"category_id", "category_name", "search_query"}
+    optional_cols = {"category_path", "category_depth"}
     missing_in_additional = required_cols - set(additional_df.columns)
     missing_in_cleaned = required_cols - set(cleaned_df.columns)
 

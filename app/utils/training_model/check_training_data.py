@@ -1,10 +1,10 @@
 import pandas as pd
 
-CLEANNED_TRAINING_DATA_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_3\data\cleaned_training_data.csv'
-TRAINING_DATA_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_3\data\training_data.csv'
-CATEGORY_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_3\data\category.csv'
-CATEGORY_MISSING_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_3\data\category_missing.csv'
-CURRENT_CATEGORY_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_3\data\category_current.csv'
+CLEANNED_TRAINING_DATA_PATH = r'D:\Thuc_tap_MB\Shopping_Research_Agent_V1_3\data\cleaned_training_data.csv'
+TRAINING_DATA_PATH = r'D:\Thuc_tap_MB\Shopping_Research_Agent_V1_3\data\training_data.csv'
+CATEGORY_PATH = r'D:\Thuc_tap_MB\Shopping_Research_Agent_V1_3\data\category.csv'
+CATEGORY_MISSING_PATH = r'D:\Thuc_tap_MB\Shopping_Research_Agent_V1_3\data\category_missing.csv'
+CURRENT_CATEGORY_PATH = r'D:\Thuc_tap_MB\Shopping_Research_Agent_V1_3\data\category_current.csv'
 
 def print_count_per_category(file_path):
     try:

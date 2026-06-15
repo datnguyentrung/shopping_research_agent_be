@@ -10,9 +10,9 @@ import io
 from app.utils.training_model.check_training_data import CLEANNED_TRAINING_DATA_PATH
 
 # Xác định đường dẫn tuyệt đối tới file training_data.csv trong thư mục data
-CATEGORY_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_3\data\category.csv'
-META_DATA_PATH = r'D:\Thực tập MB\data\meta_Clothing_Shoes_and_Jewelry.jsonl.gz'
-TRAINING_DATA_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_3\data\training_data.csv'
+CATEGORY_PATH = r'D:\Thuc_tap_MB\Shopping_Research_Agent_V1_3\data\category.csv'
+META_DATA_PATH = r'D:\Thuc_tap_MB\data\meta_Clothing_Shoes_and_Jewelry.jsonl.gz'
+TRAINING_DATA_PATH = r'D:\Thuc_tap_MB\Shopping_Research_Agent_V1_3\data\training_data.csv'
 
 def read_file(file_path=META_DATA_PATH):
     count = 10
