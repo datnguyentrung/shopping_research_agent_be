@@ -1,0 +1,41 @@
+{
+  "generic_categories": [
+    "Clothing", "Apparel & Accessories", "Underwear & Socks",
+    "Outfit Sets", "Uniforms", "Activewear", "Loungewear"
+  ],
+  "stop_words": [
+    "and", "or", "the", "for", "of", "in", "a", "an", "with", "by", "at",
+    "men", "women", "unisex", "adult", "kids", "baby", "toddler",
+    "accessories", "products", "items"
+  ],
+  "generic_clothing_words": [
+    "dress", "dresses", "pant", "pants", "shirt", "shirts",
+    "skirt", "skirts", "jacket", "jackets", "coat", "coats",
+    "suit", "suits", "top", "tops", "shorts", "underwear",
+    "sock", "socks", "bra", "bras", "swimsuit", "swimwear",
+    "legging", "leggings", "boot", "boots", "shoe", "shoes",
+    "belt", "belts", "hat", "hats", "cap", "glove", "gloves",
+    "vest", "vests", "robe", "robes", "uniform", "uniforms",
+    "clothing", "clothes", "apparel", "wear", "outfit", "outfits",
+    "set", "sets", "sleeve", "sleeves", "collar", "jersey"
+  ],
+  "max_samples_by_word_count": {
+    "generic_override": 2000,
+    "1_word": 3000,
+    "2_word": 6000,
+    "3_word": 10000,
+    "4_plus_word": 15000
+  },
+  "augmentation": {
+    "synonym_replacement_rate": 0.3,
+    "max_permutations": 3,
+    "min_words_for_permutation": 4
+  },
+  "flashtext": {
+    "min_score_threshold": 2.0,
+    "max_matches_per_sample": 4
+  },
+  "target_depth": 5,
+  "min_samples_per_category": 500,
+  "max_samples_per_category": 1000
+}

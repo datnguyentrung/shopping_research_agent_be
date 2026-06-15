@@ -1,5 +1,7 @@
 import json
+import csv
 import logging
+import os
 from typing import Any, Dict, Iterable, List
 
 import pandas as pd
@@ -11,9 +13,38 @@ from app.core.config import settings
 # Logger module-level
 logger = logging.getLogger(__name__)
 
-CATEGORY_MISSING_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_3\data\category_missing.csv'
-CLEANNED_TRAINING_DATA_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_3\data\cleaned_training_data.csv'
-ADDITIONAL_TRAINING_DATA_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_3\data\additional_training_data.csv'
+CATEGORY_MISSING_PATH = r'D:\Thuc_tap_MB\Shopping_Research_Agent_V1_3\data\category_missing.csv'
+CLEANNED_TRAINING_DATA_PATH = r'D:\Thuc_tap_MB\Shopping_Research_Agent_V1_3\data\cleaned_training_data.csv'
+ADDITIONAL_TRAINING_DATA_PATH = r'D:\Thuc_tap_MB\Shopping_Research_Agent_V1_3\data\additional_training_data.csv'
+CATEGORY_CSV_PATH = r'D:\Thuc_tap_MB\Shopping_Research_Agent_V1_3\data\category.csv'
+
+
+def load_category_tree_for_augment(file_path):
+    """Load category tree để lấy path và depth cho augmented records."""
+    rows_by_id = {}
+    with open(file_path, 'r', encoding='utf-8') as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            cid = row['id'].strip()
+            rows_by_id[cid] = row
+
+    def build_path(cid):
+        parts = []
+        current = cid
+        while current and current in rows_by_id:
+            parts.append(rows_by_id[current]['name'].strip())
+            current = rows_by_id[current].get('parent_id', '').strip()
+            if current == 'root':
+                break
+        return ' > '.join(reversed(parts))
+
+    tree = {}
+    for cid, row in rows_by_id.items():
+        tree[cid] = {
+            'depth': int(row.get('depth', 0)),
+            'path': build_path(cid),
+        }
+    return tree
 
 # 1. Khởi tạo Client
 client: Client = genai.Client(api_key=settings.GOOGLE_API_KEY)
@@ -161,6 +192,7 @@ def _parse_gemini_json(raw_text: str) -> Dict[str, Any]:
 def _collect_augmented_data(
     data: Dict[str, Any],
     category_map: Dict[Any, str],
+    cat_tree: Dict[str, dict] = None,
 ) -> List[Dict[str, Any]]:
     """Chuyển dữ liệu đã parse thành list bản ghi để lưu CSV."""
 
@@ -186,6 +218,12 @@ def _collect_augmented_data(
 
         cat_name = category_map.get(cat_id) or category_map.get(str(cat_id)) or item.get("category_name") or "Unknown"
 
+        # Lấy hierarchical info
+        cat_id_str = str(cat_id)
+        cat_info = cat_tree.get(cat_id_str, cat_tree.get(cat_id, {})) if cat_tree else {}
+        cat_path = cat_info.get('path', '')
+        cat_depth = cat_info.get('depth', 0)
+
         for q in queries:
             if not isinstance(q, str) or not q.strip():
                 continue
@@ -194,6 +232,8 @@ def _collect_augmented_data(
                     "category_id": cat_id,
                     "category_name": cat_name,
                     "search_query": q.strip(),
+                    "category_path": cat_path,
+                    "category_depth": cat_depth,
                 }
             )
 
@@ -225,6 +265,15 @@ def augment_with_gemini(batch_size: int = 10, target_per_category: int = 500, mi
 
     if "query_count" not in missing_df.columns:
         raise ValueError("category_missing.csv must contain a 'query_count' column")
+
+    # Load category tree cho hierarchical context
+    cat_tree = {}
+    if os.path.exists(CATEGORY_CSV_PATH):
+        try:
+            cat_tree = load_category_tree_for_augment(CATEGORY_CSV_PATH)
+            logger.info("Loaded category tree with %d entries", len(cat_tree))
+        except Exception:
+            logger.exception("Failed to load category tree")
 
     logger.info(
         "Loaded %d missing categories. query_count in [min=%d, max=%d]",
@@ -286,7 +335,7 @@ def augment_with_gemini(batch_size: int = 10, target_per_category: int = 500, mi
 
             raw_text = _extract_response_text(response)
             parsed = _parse_gemini_json(raw_text)
-            batch_augmented = _collect_augmented_data(parsed, category_map)
+            batch_augmented = _collect_augmented_data(parsed, category_map, cat_tree)
             all_augmented.extend(batch_augmented)
 
             logger.info(

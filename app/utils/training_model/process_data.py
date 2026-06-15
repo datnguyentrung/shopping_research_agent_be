@@ -15,8 +15,8 @@ from tqdm import tqdm
 from datasets import Dataset, load_dataset
 
 # CẤU HÌNH ĐẦU VÀO/RA
-INPUT_PATH = r'D:\Thực tập MB\Shopping_Research_Agent_V1_3\data\parquet_chunks'
-OUTPUT_DIR = r'D:\Thực tập MB\Shopping_Research_Agent_V1_3\data\cleaned_data_hf'
+INPUT_PATH = r'D:\Thuc_tap_MB\Shopping_Research_Agent_V1_3\data\parquet_chunks'
+OUTPUT_DIR = r'D:\Thuc_tap_MB\Shopping_Research_Agent_V1_3\data\cleaned_data_hf'
 
 # CẤU HÌNH THAM SỐ LỌC
 MAX_SAMPLES_PER_CATEGORY = 1_000
@@ -61,34 +61,79 @@ def process_data():
     dataset = dataset.map(lambda x: {"search_query": clean_query(x["search_query"])}, num_proc=os.cpu_count())
     dataset = dataset.filter(is_valid_query, num_proc=os.cpu_count())
 
-    # 3. Cân bằng dữ liệu
-    df_clean = dataset.to_pandas()
-    df_clean = df_clean.drop_duplicates(subset=['search_query', 'category_id'])
+    # 3. Loại bỏ trùng lặp bằng Datasets (nhanh hơn Pandas rất nhiều)
+    print("--- Đang loại bỏ trùng lặp ---")
 
-    # Lọc MIN
-    counts = df_clean['category_id'].value_counts()
-    valid_cats = counts[counts >= MIN_SAMPLES_PER_CATEGORY].index
-    df_clean = df_clean[df_clean['category_id'].isin(valid_cats)]
+    # Tạo set để tracking (chạy trên 1 luồng nhưng rất nhẹ do chỉ so sánh Hash)
+    seen = set()
 
-    # Cân bằng MAX (Sửa lại logic này để không bị lỗi index)
-    # Cách này nhanh và an toàn hơn khi dùng group_keys=False
-    df_final = (df_clean.groupby('category_id', group_keys=False)
-                .apply(lambda x: x.sample(n=min(len(x), MAX_SAMPLES_PER_CATEGORY), random_state=42)))
+    def is_unique(example):
+        # Kết hợp chuỗi và ID để tạo khóa duy nhất
+        key = f"{example['search_query']}|{example['category_id']}"
+        if key in seen:
+            return False
+        seen.add(key)
+        return True
 
-    # 4. Lưu kết quả
+    dataset = dataset.filter(is_unique)
+
+    # 4. Cân bằng dữ liệu (Lọc MIN và Lấy MAX mẫu)
+    print("--- Đang cân bằng dữ liệu (Lọc MIN, Cắt MAX) ---")
+
+    # TRÍCH XUẤT TRỰC TIẾP CỘT SANG PANDAS (Mất vài giây)
+    print("   [1/3] Đang thống kê danh mục bằng Pandas...")
+
+    # Ép HuggingFace chuyển đổi trực tiếp định dạng Arrow sang Pandas DataFrame cho 1 cột
+    df_id = dataset.select_columns(["category_id"]).to_pandas()
+
+    # Đếm số lượng mẫu của từng danh mục
+    cat_counts = df_id["category_id"].value_counts()
+
+    # Tìm các danh mục hợp lệ (>= MIN)
+    valid_cats = set(cat_counts[cat_counts >= MIN_SAMPLES_PER_CATEGORY].index)
+    print(f"   [2/3] Tìm thấy {len(valid_cats):,} danh mục thỏa mãn điều kiện MIN.")
+
+    # Lấy ra danh sách các chỉ mục (indices) được giữ lại thỏa mãn cả MIN và MAX
+    print("   [3/3] Đang tính toán ma trận Index tối ưu...")
+
+    # Lọc các dòng thuộc danh mục hợp lệ
+    df_filtered = df_id[df_id["category_id"].isin(valid_cats)]
+
+    # Mỗi nhóm (category_id) chỉ lấy tối đa MAX_SAMPLES_PER_CATEGORY dòng đầu tiên
+    df_balanced = df_filtered.groupby("category_id").head(MAX_SAMPLES_PER_CATEGORY)
+
+    # Lấy ra danh sách các vị trí dòng (Index) cần giữ lại
+    keep_indices = df_balanced.index.tolist()
+
+    # Áp dụng chọn lọc hàng loạt bằng HuggingFace (Chạy mất < 1 giây)
+    print(f"   --> Đang trích xuất {len(keep_indices):,} mẫu đã cân bằng...")
+    dataset = dataset.select(keep_indices)
+
+    dataset = dataset.shuffle(seed=42)  # Xáo trộn ngẫu nhiên sau khi cân bằng
+
+    # 5. Lưu kết quả
     os.makedirs(OUTPUT_DIR, exist_ok=True)
-    final_dataset = Dataset.from_pandas(df_final.reset_index(drop=True))
-    final_dataset.save_to_disk(OUTPUT_DIR)
+    dataset.save_to_disk(OUTPUT_DIR)
 
-    # 5. Lưu báo cáo
+    # 6. Báo cáo
     stats = {
-        "total_samples": len(df_final),
-        "num_categories": int(df_final['category_id'].nunique())
+        "total_samples": len(dataset),
+        "num_categories": len(valid_cats),
     }
+
+    if 'category_depth' in dataset.column_names:
+        print("--- Đang thống kê phân phối độ sâu danh mục ---")
+        df_depth = dataset.select_columns(["category_depth"]).to_pandas()
+        depth_counts = df_depth["category_depth"].value_counts().to_dict()
+        stats["depth_distribution"] = {str(k): int(v) for k, v in sorted(depth_counts.items())}
+
+    if 'category_path' in dataset.column_names:
+        stats["has_category_path"] = True
+
     with open(os.path.join(OUTPUT_DIR, "stats.json"), 'w') as f:
         json.dump(stats, f, indent=4)
 
-    print(f"--- HOÀN TẤT: Dữ liệu sạch đã lưu tại {OUTPUT_DIR} ---")
+    print(f"--- HOÀN TẤT: Đã lọc xong {len(dataset):,} dòng sạch. Lưu tại {OUTPUT_DIR} ---")
 
 if __name__ == "__main__":
     process_data()

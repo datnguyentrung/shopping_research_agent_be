@@ -25,198 +25,104 @@ try:
 except ImportError:
     raise ImportError("Vui lòng chạy lệnh: pip install flashtext")
 
+# Import config loader (Issue 4: Externalize dictionaries)
+try:
+    from app.utils.training_model.config_loader import (
+        load_synonyms,
+        load_pipeline_config,
+        load_stop_words,
+        load_generic_clothing_words,
+        load_generic_categories,
+    )
+
+    _CONFIG_LOADED = True
+except ImportError:
+    _CONFIG_LOADED = False
+
 # Cố định seed
 random.seed(42)
 
 # ─────────────────────────────────────────────
 # 1. CẤU HÌNH (CONFIGURATIONS)
 # ─────────────────────────────────────────────
-DATA_DIR = r'D:\Thực tập MB\Shopping_Research_Agent_V1_3\data'
+DATA_DIR = r'D:\Thuc_tap_MB\Shopping_Research_Agent_V1_3\data'
 
 METADATA_GLOB = os.path.join(DATA_DIR, 'meta_Clothing_Shoes_and_Jewelry.jsonl.gz')
 CATEGORY_FILE = os.path.join(DATA_DIR, 'category.csv')
-OUTPUT_DIR    = os.path.join(DATA_DIR, 'parquet_chunks')
+OUTPUT_DIR = os.path.join(DATA_DIR, 'parquet_chunks')
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 MIN_SAMPLES_TARGET = 300
 BUFFER_SIZE = 500_000
 
-
 # ─────────────────────────────────────────────
-# 2. DICTIONARIES & RULE SETS
+# 2. DICTIONARIES & RULE SETS (Load từ config JSON)
 # ─────────────────────────────────────────────
-GENERIC_CATEGORIES = {
-    'Clothing', 'Apparel & Accessories', 'Underwear & Socks', 'Outfit Sets',
-    'Uniforms', 'Activewear', 'Loungewear',
-}
+if _CONFIG_LOADED:
+    pipeline_config = load_pipeline_config()
+    GENERIC_CATEGORIES = load_generic_categories()
+    STOP_WORDS = load_stop_words()
+    GENERIC_CLOTHING_WORDS = load_generic_clothing_words()
+    SYNONYMS = load_synonyms()
 
-def get_max_samples(cat_name: str) -> int:
-    if cat_name in GENERIC_CATEGORIES: return 2_000
-    n = len(cat_name.split())
-    if n == 1:  return 3_000
-    if n == 2:  return 6_000
-    if n == 3:  return 10_000
-    return 15_000
+    _max_cfg = pipeline_config.get("max_samples_by_word_count", {})
 
-STOP_WORDS = {
-    'and', 'or', 'the', 'for', 'of', 'in', 'a', 'an', 'with', 'by', 'at',
-    'men', 'women', 'unisex', 'adult', 'kids', 'baby', 'toddler',
-    'accessories', 'products', 'items',
-}
 
-GENERIC_CLOTHING_WORDS = {
-    'dress', 'dresses', 'pant', 'pants', 'shirt', 'shirts',
-    'skirt', 'skirts', 'jacket', 'jackets', 'coat', 'coats',
-    'suit', 'suits', 'top', 'tops', 'shorts', 'underwear',
-    'sock', 'socks', 'bra', 'bras', 'swimsuit', 'swimwear',
-    'legging', 'leggings', 'boot', 'boots', 'shoe', 'shoes',
-    'belt', 'belts', 'hat', 'hats', 'cap', 'glove', 'gloves',
-    'vest', 'vests', 'robe', 'robes', 'uniform', 'uniforms',
-    'clothing', 'clothes', 'apparel', 'wear', 'outfit', 'outfits',
-    'set', 'sets', 'sleeve', 'sleeves', 'collar', 'jersey',
-}
+    def get_max_samples(cat_name: str) -> int:
+        if cat_name in GENERIC_CATEGORIES:
+            return _max_cfg.get("generic_override", 2_000)
+        n = len(cat_name.split())
+        if n == 1: return _max_cfg.get("1_word", 3_000)
+        if n == 2: return _max_cfg.get("2_word", 6_000)
+        if n == 3: return _max_cfg.get("3_word", 10_000)
+        return _max_cfg.get("4_plus_word", 15_000)
+else:
+    # Fallback: giữ nguyên giá trị cũ khi không load được config
+    GENERIC_CATEGORIES = {
+        'Clothing', 'Apparel & Accessories', 'Underwear & Socks', 'Outfit Sets',
+        'Uniforms', 'Activewear', 'Loungewear',
+    }
 
-SYNONYMS = {
-    "Furisode Kimonos":                  ["furisode", "coming of age kimono", "seijin no hi kimono"],
-    "Tomesode & Houmongi Kimonos":       ["tomesode", "houmongi", "homongi", "formal kimono women"],
-    "Iromuji Kimonos":                   ["iromuji", "single color kimono", "plain kimono"],
-    "Komon Kimonos":                     ["komon", "casual kimono"],
-    "Bridal Kimonos":                    ["shiromuku", "uchikake", "wedding kimono"],
-    "Kimono Coats":                      ["kimono coat", "michiyuki coat", "kimono style coat"],
-    "Kimono Outerwear":                  ["kimono cardigan", "kimono robe", "kimono wrap", "kimono duster"],
-    "Haori Jackets":                     ["haori", "haori jacket", "japanese haori"],
-    "Yukata":                            ["yukata", "festival kimono", "summer kimono", "yukata robe"],
-    "Hakama Trousers":                   ["hakama", "kendo pants", "aikido pants", "hakama pants"],
-    "Casual Kimonos":                    ["casual kimono", "everyday kimono", "cotton kimono"],
-    "Kimonos":                           ["kimono", "japanese kimono", "traditional kimono"],
-    "Baptism & Communion Dresses":       ["baptism dress", "christening dress", "communion dress", "baptismal gown"],
-    "Dirndls":                           ["dirndl", "oktoberfest dress", "bavarian dress", "dirndl dress"],
-    "Saris & Lehengas":                  ["sari", "saree", "lehenga", "salwar kameez", "anarkali"],
-    "Ghillie Suits":                     ["ghillie suit", "sniper suit", "camouflage ghillie", "ghillie camo"],
-    "Chaps":                             ["chaps", "leather chaps", "cowboy chaps", "rodeo chaps"],
-    "Bicycle Skinsuits":                 ["cycling skinsuit", "aero cycling suit", "bicycle skinsuit", "trisuit cycling"],
-    "Bicycle Bibs":                      ["bib shorts cycling", "cycling bib shorts", "bicycle bib", "bib tights cycling"],
-    "Bicycle Tights":                    ["cycling tights", "bike tights", "bicycle tights", "cycling leggings"],
-    "Bicycle Jerseys":                   ["cycling jersey", "bike jersey", "bicycle jersey", "cycling top jersey"],
-    "Bicycle Activewear":                ["cycling activewear", "bicycle activewear", "cycling kit clothing", "cycling wear"],
-    "Bicycle Shorts & Briefs":           ["cycling shorts", "bike shorts", "bicycle shorts", "spinning shorts"],
-    "Snow Pants & Suits":                ["snow pants", "ski pants", "snowsuit", "ski suit", "snow bibs"],
-    "Hunting & Tactical Pants":          ["tactical pants", "hunting pants", "camo pants tactical", "tactical trousers"],
-    "Hunting & Fishing Vests":           ["hunting vest", "fishing vest", "tackle vest", "hunting fishing vest"],
-    "Hunting Clothing":                  ["hunting camo", "blaze orange hunting", "hunting gear clothing"],
-    "Motorcycle Suits":                  ["motorcycle suit", "racing leathers", "moto racing suit"],
-    "Motorcycle Jackets":                ["motorcycle jacket", "biker jacket", "moto jacket", "motorbike jacket"],
-    "Motorcycle Pants":                  ["motorcycle pants", "moto pants", "motorbike pants", "riding pants motorcycle"],
-    "Motorcycle Protective Clothing":    ["motorcycle gear", "moto protective gear", "motorcycle protective wear"],
-    "Martial Arts Uniforms":             ["gi", "dobok", "judogi", "karategi", "bjj gi", "martial arts gi"],
-    "Martial Arts Shorts":               ["mma shorts", "bjj shorts", "grappling shorts", "fight shorts mma"],
-    "Boxing Shorts":                     ["boxing shorts", "boxing trunks", "fighter boxing shorts"],
-    "Wrestling Uniforms":                ["wrestling singlet", "singlet wrestling", "wrestling uniform"],
-    "Flight Suits":                      ["flight suit", "pilot suit", "aviator suit", "flight jumpsuit"],
-    "Officiating Uniforms":              ["referee shirt", "umpire uniform", "referee uniform", "official referee"],
-    "Garter Belts":                      ["garter belt", "suspender belt", "lingerie garter belt"],
-    "Garters":                           ["garter", "leg garter", "bridal garter", "thigh garter"],
-    "Long Johns":                        ["long johns", "thermal underwear", "thermal base layer"],
-    "Hosiery":                           ["hosiery", "nylons", "pantyhose", "stockings hosiery", "sheer tights"],
-    "Food Service Uniforms":             ["chef uniform", "kitchen uniform", "food service uniform", "restaurant uniform"],
-    "Security Uniforms":                 ["security guard uniform", "security shirt uniform", "guard security uniform"],
-    "Contractor Pants & Coveralls":      ["work coveralls", "mechanic coveralls", "coveralls work", "bib work overalls"],
-    "Rain Suits":                        ["rain suit", "waterproof rain suit", "rain jacket pants set"],
-    "Rain Pants":                        ["rain pants", "waterproof pants", "waterproof rain pants"],
-    "Paintball Clothing":                ["paintball pants", "paintball jersey", "paintball clothing gear"],
-    "Petticoats & Pettipants":           ["petticoat", "pettipant", "crinoline", "slip petticoat"],
-    "Leotards & Unitards":               ["leotard", "unitard", "gymnastics leotard", "dance leotard"],
-    "Skorts":                            ["skort", "skirt shorts", "skort skirt"],
-    "Tuxedos":                           ["tuxedo", "tux formal", "black tie tuxedo"],
-    "Pant Suits":                        ["pant suit women", "womens pantsuit", "power suit women"],
-    "Skirt Suits":                       ["skirt suit women", "business skirt suit", "pencil skirt suit"],
-    "Jumpsuits & Rompers":               ["jumpsuit women", "romper women", "playsuit jumpsuit"],
-    "Nightgowns":                        ["nightgown", "nightdress", "sleep gown nightgown"],
-    "Sleepwear & Loungewear":            ["sleepwear set", "pajama sleepwear", "lounge wear set"],
-    "Shapewear":                         ["shapewear", "body shaper", "waist cincher shapewear"],
-    "Breast Petals & Concealers":        ["nipple covers", "breast petals", "pasties nipple", "nipple concealer"],
-    "Breast Enhancing Inserts":          ["breast insert", "silicone bra insert", "push up bra insert"],
-    "Bra Accessories":                   ["bra extender", "bra accessory", "bra converter"],
-    "Bra Straps & Extenders":            ["bra strap", "clear bra strap", "bra extender strap"],
-    "Bra Strap Pads":                    ["bra pad", "bra strap cushion", "shoulder pad bra strap"],
-    "Underwear Slips":                   ["slip underwear", "half slip", "full length slip", "underskirt slip"],
-    "Jock Straps":                       ["jockstrap", "jock strap athletic", "athletic jockstrap"],
-    "Chef's Jackets":                    ["chef jacket", "chef coat", "cook jacket"],
-    "Chef's Pants":                      ["chef pants", "cook pants", "kitchen chef pants"],
-    "Chef's Hats":                       ["chef hat", "toque hat", "chef toque", "cook hat"],
-    "White Coats":                       ["white lab coat", "lab coat", "doctor white coat", "medical coat"],
-    "Softball Uniforms":                 ["softball uniform", "softball jersey", "softball pants uniform"],
-    "Cricket Uniforms":                  ["cricket whites", "cricket uniform", "cricket jersey whites"],
-    "Cheerleading Uniforms":             ["cheer uniform", "cheerleader outfit", "cheerleading outfit"],
-    "Hockey Uniforms":                   ["hockey jersey", "ice hockey jersey", "hockey uniform"],
-    "American Football Pants":           ["football pants", "football girdle pants"],
-    "American Football Uniforms":        ["football uniform", "american football jersey", "football game uniform"],
-    "Basketball Uniforms":               ["basketball jersey", "basketball game uniform", "bball jersey"],
-    "Soccer Uniforms":                   ["soccer jersey", "football soccer kit", "soccer uniform kit"],
-    "Baseball Uniforms":                 ["baseball uniform", "baseball jersey", "baseball pants uniform"],
-    "Sports Uniforms":                   ["sports team uniform", "athletic team uniform", "game uniform sports"],
-    "Uniforms":                          ["work uniform", "professional uniform", "staff uniform"],
-    "Lingerie Accessories":              ["lingerie accessory", "garter clip", "stocking suspender"],
-    "Traditional Leather Pants":         ["leather pants", "lederhosen", "leather trousers traditional"],
-    "Japanese Black Formal Wear":        ["montsuki", "haori hakama set", "black formal kimono"],
-    "Traditional & Ceremonial Clothing": ["hanbok", "ao dai", "cheongsam", "qipao", "dashiki", "kaftan"],
-    "Religious Ceremonial Clothing":     ["clergy robe", "vestment robe", "church robe", "surplice vestment"],
-    "Military Uniforms":                 ["military uniform", "army uniform", "tactical military"],
-    "Dance Dresses, Skirts & Costumes":  ["dance dress", "dance costume", "ballroom dress", "latin dance costume"],
-    "Overalls":                          ["overalls bib", "bib overalls", "dungarees overalls"],
-    "School Uniforms":                   ["school uniform", "student uniform", "school dress uniform"],
-    "Baby One-Pieces":                   ["baby onesie", "infant bodysuit", "baby snap bodysuit"],
-    "Baby & Toddler Diaper Covers":      ["diaper cover", "diaper bloomer", "baby diaper cover"],
-    "Baby & Toddler Socks & Tights":     ["baby socks", "infant socks", "toddler socks tights"],
-    "Baby & Toddler Tops":               ["baby shirt", "infant top shirt", "toddler top"],
-    "Baby & Toddler Bottoms":            ["baby pants", "infant pants bottom", "toddler pants bottom"],
-    "Baby & Toddler Dresses":            ["baby dress", "infant dress", "toddler dress girl"],
-    "Baby & Toddler Outerwear":          ["baby jacket", "infant jacket coat", "toddler jacket"],
-    "Baby & Toddler Outfits":            ["baby outfit set", "infant outfit set", "toddler outfit"],
-    "Baby & Toddler Sleepwear":          ["baby pajamas", "infant sleeper", "baby sleep sack"],
-    "Baby & Toddler Swimwear":           ["baby swimsuit", "infant swimwear", "toddler swim"],
-    "Baby & Toddler Clothing":           ["baby clothes", "infant clothing", "newborn clothes"],
-    "Lingerie":                          ["lingerie set", "sexy lingerie", "lace lingerie"],
-    "Robes":                             ["bathrobe", "bath robe", "dressing gown robe"],
-    "Pajamas":                           ["pajamas", "pyjamas", "pajama set"],
-    "Coats & Jackets":                   ["winter coat", "down jacket", "parka jacket"],
-    "Toddler Underwear":                 ["toddler underwear", "training pants toddler", "potty training pants"],
-    "Long Skirts":                       ["maxi skirt", "long maxi skirt", "floor length skirt"],
-    "Mini Skirts":                       ["mini skirt", "micro mini skirt", "short mini skirt"],
-    "Knee-Length Skirts":                ["knee length skirt", "midi skirt", "pencil midi skirt"],
-    "Wedding Dresses":                   ["wedding dress", "bridal gown", "wedding gown"],
-    "Wedding & Bridal Party Dresses":    ["bridesmaid dress", "maid of honor dress", "bridal party dress"],
-    "Bridal Party Dresses":              ["bridesmaid gown", "flower girl dress", "bridal maid dress"],
-    "Shirts & Tops":                     ["womens shirts tops", "mens shirts tops", "casual shirt top", "fashion top shirt"],
-    "Outfit Sets":                       ["matching outfit set", "two piece set outfit", "coordinates outfit"],
-    "Underwear & Socks":                 ["underwear socks bundle", "underwear sock set", "socks underwear pack"],
-    "Apparel & Accessories":             ["clothing accessories", "apparel accessories set", "fashion accessories"],
-    "Nightgowns":                        ["nightgown sleepwear", "chemise nightgown", "sleep nightgown"],
-    "One-Pieces":                        ["one piece bodysuit", "one piece swimsuit", "unitard one piece"],
-    "Dresses":                           ["womens dress", "casual dress", "summer dress women"],
-    "Pants":                             ["womens pants", "mens trousers", "casual trousers"],
-    "Shorts":                            ["womens shorts", "casual shorts", "athletic shorts"],
-    "Skirts":                            ["womens skirt", "casual fashion skirt", "flared skirt"],
-    "Socks":                             ["ankle socks", "crew socks", "athletic socks pair"],
-    "Bras":                              ["sports bra", "bralette", "bra underwire women"],
-    "Underwear":                         ["womens underwear briefs", "mens underwear boxer", "underwear briefs"],
-    "Swimwear":                          ["womens swimwear", "bikini swimwear", "one piece swimwear"],
-    "Outerwear":                         ["womens outerwear", "winter outerwear jacket", "outdoor winter jacket"],
-    "Suits":                             ["mens suit", "business formal suit", "suit blazer pants"],
-    "Vests":                             ["mens vest", "puffer vest", "casual vest"],
-    "Activewear":                        ["womens activewear", "workout activewear", "gym activewear"],
-    "Loungewear":                        ["womens loungewear", "cozy loungewear", "lounge wear home"],
-}
+
+    def get_max_samples(cat_name: str) -> int:
+        if cat_name in GENERIC_CATEGORIES: return 2_000
+        n = len(cat_name.split())
+        if n == 1:  return 3_000
+        if n == 2:  return 6_000
+        if n == 3:  return 10_000
+        return 15_000
+
+
+    STOP_WORDS = {
+        'and', 'or', 'the', 'for', 'of', 'in', 'a', 'an', 'with', 'by', 'at',
+        'men', 'women', 'unisex', 'adult', 'kids', 'baby', 'toddler',
+        'accessories', 'products', 'items',
+    }
+
+    GENERIC_CLOTHING_WORDS = {
+        'dress', 'dresses', 'pant', 'pants', 'shirt', 'shirts',
+        'skirt', 'skirts', 'jacket', 'jackets', 'coat', 'coats',
+        'suit', 'suits', 'top', 'tops', 'shorts', 'underwear',
+        'sock', 'socks', 'bra', 'bras', 'swimsuit', 'swimwear',
+        'legging', 'leggings', 'boot', 'boots', 'shoe', 'shoes',
+        'belt', 'belts', 'hat', 'hats', 'cap', 'glove', 'gloves',
+        'vest', 'vests', 'robe', 'robes', 'uniform', 'uniforms',
+        'clothing', 'clothes', 'apparel', 'wear', 'outfit', 'outfits',
+        'set', 'sets', 'sleeve', 'sleeves', 'collar', 'jersey',
+    }
+
+    SYNONYMS = {}  # Fallback rỗng — nên dùng config JSON
 
 # ─────────────────────────────────────────────
 # 3. TEXT CLEANING & PROCESSING NLP
 # ─────────────────────────────────────────────
-_RE_HTML     = re.compile(r'<[^>]+>')
-_RE_NOISE    = re.compile(r'\b(pack|set|lot|bundle|qty|quantity|piece|count)\s+of\s+\d+\b', re.I)
-_RE_BRACKET  = re.compile(r'[\[\(][^\]\)]{0,40}[\]\)]')
-_RE_SPECIAL  = re.compile(r'[^\w\s\-\'\,\.]')
-_RE_SPACES   = re.compile(r'\s{2,}')
-_RE_PIPE     = re.compile(r'\s*[\|\/\\]\s*.*$')
+_RE_HTML = re.compile(r'<[^>]+>')
+_RE_NOISE = re.compile(r'\b(pack|set|lot|bundle|qty|quantity|piece|count)\s+of\s+\d+\b', re.I)
+_RE_BRACKET = re.compile(r'[\[\(][^\]\)]{0,40}[\]\)]')
+_RE_SPECIAL = re.compile(r'[^\w\s\-\'\,\.]')
+_RE_SPACES = re.compile(r'\s{2,}')
+_RE_PIPE = re.compile(r'\s*[\|\/\\]\s*.*$')
+
 
 def clean_title(title: str) -> str:
     if not title or not isinstance(title, str): return ""
@@ -228,6 +134,7 @@ def clean_title(title: str) -> str:
     t = _RE_SPACES.sub(' ', t)
     return t.strip()
 
+
 def extract_desc_snippet(desc_field) -> str:
     if not desc_field: return ""
     text = ' '.join(str(x) for x in desc_field) if isinstance(desc_field, list) else str(desc_field)
@@ -235,77 +142,208 @@ def extract_desc_snippet(desc_field) -> str:
     text = _RE_SPECIAL.sub(' ', text)
     return ' '.join(text.split()[:25]).strip()
 
+
 def phrase_variants(phrase: str) -> list:
     variants = {phrase}
     words = phrase.split()
     if not words: return [phrase]
     last, prefix = words[-1], words[:-1]
 
-    def add(w): variants.add(' '.join(prefix + [w]).strip())
+    def add(w):
+        variants.add(' '.join(prefix + [w]).strip())
 
-    if last.endswith('ies') and len(last) > 3: add(last[:-3] + 'y')
-    elif last.endswith('ses') or last.endswith('xes') or last.endswith('zes'): add(last[:-2])
-    elif last.endswith('ches') or last.endswith('shes'): add(last[:-2])
-    elif last.endswith('s') and not last.endswith('ss') and len(last) > 2: add(last[:-1])
+    if last.endswith('ies') and len(last) > 3:
+        add(last[:-3] + 'y')
+    elif last.endswith('ses') or last.endswith('xes') or last.endswith('zes'):
+        add(last[:-2])
+    elif last.endswith('ches') or last.endswith('shes'):
+        add(last[:-2])
+    elif last.endswith('s') and not last.endswith('ss') and len(last) > 2:
+        add(last[:-1])
 
-    if last.endswith('y') and len(last) > 2 and last[-2] not in 'aeiou': add(last[:-1] + 'ies')
-    elif last.endswith(('s', 'x', 'z')): add(last + 'es')
-    elif last.endswith('ch') or last.endswith('sh'): add(last + 'es')
-    elif not last.endswith('s'): add(last + 's')
+    if last.endswith('y') and len(last) > 2 and last[-2] not in 'aeiou':
+        add(last[:-1] + 'ies')
+    elif last.endswith(('s', 'x', 'z')):
+        add(last + 'es')
+    elif last.endswith('ch') or last.endswith('sh'):
+        add(last + 'es')
+    elif not last.endswith('s'):
+        add(last + 's')
 
     return list(variants)
+
 
 # ─────────────────────────────────────────────
 # 4. DATA INDEXING (SUPER OPTIMIZED WITH FLASHTEXT)
 # ─────────────────────────────────────────────
-def load_categories(file_path):
-    """Đọc file CSV và trả về danh sách category cùng các từ khóa"""
-    categories = []
-    with open(file_path, mode='r', encoding='utf-8') as f:
+def load_category_tree(file_path):
+    """Build lookup: category_id -> {name, parent_id, depth, path}"""
+    rows_by_id = {}
+    with open(file_path, 'r', encoding='utf-8') as f:
         reader = csv.DictReader(f)
         for row in reader:
-            original_name = row['name'].strip()
-            if not original_name: continue
+            cid = row['id'].strip()
+            rows_by_id[cid] = row
 
-            # KHÔNG LỌC DEPTH NỮA (Theo đúng yêu cầu của bạn)
+    def build_path(cid):
+        parts = []
+        current = cid
+        while current and current in rows_by_id:
+            parts.append(rows_by_id[current]['name'].strip())
+            current = rows_by_id[current].get('parent_id', '').strip()
+            if current == 'root':
+                break
+        return ' > '.join(reversed(parts))
 
-            clean_name  = original_name.lower()
-            extra_syns  = SYNONYMS.get(original_name, [])
+    tree = {}
+    for cid, row in rows_by_id.items():
+        tree[cid] = {
+            'name': row['name'].strip(),
+            'parent_id': row.get('parent_id', '').strip(),
+            'depth': int(row.get('depth', 0)),
+            'path': build_path(cid),
+        }
+    return tree
 
-            all_phrases = set()
-            for v in phrase_variants(clean_name): all_phrases.add(v)
 
-            words = re.findall(r'\w+', clean_name)
-            meaningful_words = [w for w in words if w not in STOP_WORDS and len(w) > 2]
-            if len(meaningful_words) >= 2:
-                joined = ' '.join(meaningful_words)
-                if joined != clean_name:
-                    for v in phrase_variants(joined): all_phrases.add(v)
+def load_categories(file_path):
+    """
+    Đọc file CSV ĐÚNG 1 LẦN, chỉ lấy các nhãn sâu nhất (Leaf Nodes) và GIỚI HẠN tối đa Depth = 5.
+    Nếu một nhánh dừng ở Depth 2, 3, 4 mà không có con thì giữ lại chính nó.
+    """
+    rows_by_id = {}
+    parent_to_children = defaultdict(list)  # Lưu quan hệ cha-con để tìm Leaf Node
 
-            for syn in extra_syns:
-                syn_l = syn.lower().strip()
-                if len(syn_l.split()) >= 2:
-                    for v in phrase_variants(syn_l): all_phrases.add(v)
+    # Pass 1.1: Đọc toàn bộ file vào RAM đúng 1 lần
+    with open(file_path, 'r', encoding='utf-8') as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            cid = row['id'].strip()
+            if cid:
+                rows_by_id[cid] = row
+                pid = row.get('parent_id', '').strip()
+                if pid and pid != 'root':
+                    parent_to_children[pid].append(cid)
 
-            all_single_words = set(words)
-            for syn in extra_syns:
-                if len(syn.split()) == 1: all_single_words.add(syn.lower())
+    # Bộ nhớ đệm (Memoization) để tránh tính toán lại path và depth
+    memo_tree = {}
 
-            short_kws = list(set([
-                w for w in all_single_words
-                if w not in STOP_WORDS and w not in GENERIC_CLOTHING_WORDS and len(w) > 2
-            ]))
+    def get_node_info(cid, visiting=None):
+        if visiting is None:
+            visiting = set()
 
-            categories.append({
-                'id':            row['id'],
-                'original_name': original_name,
-                'long_kws':      list(all_phrases),
-                'short_kws':     short_kws,
-                'amazon_keys':   [clean_name] + [s.lower().strip() for s in extra_syns],
-                'is_generic':    original_name in GENERIC_CATEGORIES,
-                'max_samples':   get_max_samples(original_name),
-            })
-    return categories
+        if cid in memo_tree:
+            return memo_tree[cid]
+
+        if cid not in rows_by_id or cid == 'root' or not cid:
+            return {'path': '', 'depth': 0}
+
+        if cid in visiting:
+            print(f"⚠️ Cảnh báo dữ liệu: Cấu trúc vòng lặp tại ID '{cid}'. Tự động ngắt.")
+            return {'path': rows_by_id[cid]['name'].strip(), 'depth': 1}
+
+        visiting.add(cid)
+
+        row = rows_by_id[cid]
+        name = row['name'].strip()
+        parent_id = row.get('parent_id', '').strip()
+
+        parent_info = get_node_info(parent_id, visiting)
+
+        if parent_info['path']:
+            current_path = f"{parent_info['path']} > {name}"
+            current_depth = parent_info['depth'] + 1
+        else:
+            current_path = name
+            current_depth = int(row.get('depth', 1))
+
+        memo_tree[cid] = {
+            'name': name,
+            'parent_id': parent_id,
+            'depth': current_depth,
+            'path': current_path
+        }
+
+        visiting.remove(cid)
+        return memo_tree[cid]
+
+    # Xây dựng toàn bộ cây danh mục ban đầu để tính Depth chuẩn xác
+    for cid in rows_by_id.keys():
+        get_node_info(cid)
+
+    # Pass 2: Lọc danh mục theo điều kiện: Nhãn sâu nhất và Max Depth = 5
+    categories = []
+
+    for cid, row in rows_by_id.items():
+        original_name = row['name'].strip()
+        if not original_name:
+            continue
+
+        tree_info = memo_tree.get(cid, {})
+        current_depth = tree_info.get('depth', 0)
+
+        # 🛑 ĐIỀU KIỆN LỌC MỚI:
+        # 1. Bỏ qua các node có depth vượt quá tầng 5 mong muốn
+        if current_depth > 5:
+            continue
+
+        # 2. Kiểm tra xem node này có phải là nhãn sâu nhất (Leaf Node) thỏa mãn không:
+        # - Trường hợp 1: Node nằm chính xác ở giới hạn Depth 5 (Thì auto lấy, cắt ngọn tại đây)
+        # - Trường hợp 2: Node ở Depth < 5 và KHÔNG có bất kỳ node con nào (Lá tự nhiên ở depth 2,3,4)
+        is_leaf_at_max_depth = (current_depth == 5)
+        is_natural_leaf = (current_depth < 5 and len(parent_to_children[cid]) == 0)
+
+        if not (is_leaf_at_max_depth or is_natural_leaf):
+            # Nếu không phải nhãn sâu nhất thỏa điều kiện thì bỏ qua không nạp vào Flashtext
+            continue
+
+        # --- Giữ nguyên logic xử lý từ khóa NLP bên dưới của bạn ---
+        clean_name = original_name.lower()
+        extra_syns = SYNONYMS.get(original_name, [])
+
+        all_phrases = set()
+        for v in phrase_variants(clean_name):
+            all_phrases.add(v)
+
+        words = re.findall(r'\w+', clean_name)
+        meaningful_words = [w for w in words if w not in STOP_WORDS and len(w) > 2]
+        if len(meaningful_words) >= 2:
+            joined = ' '.join(meaningful_words)
+            if joined != clean_name:
+                for v in phrase_variants(joined):
+                    all_phrases.add(v)
+
+        for syn in extra_syns:
+            syn_l = syn.lower().strip()
+            if len(syn_l.split()) >= 2:
+                for v in phrase_variants(syn_l):
+                    all_phrases.add(v)
+
+        all_single_words = set(words)
+        for syn in extra_syns:
+            if len(syn.split()) == 1:
+                all_single_words.add(syn.lower())
+
+        short_kws = list(set([
+            w for w in all_single_words
+            if w not in STOP_WORDS and w not in GENERIC_CLOTHING_WORDS and len(w) > 2
+        ]))
+
+        categories.append({
+            'id': cid,
+            'original_name': original_name,
+            'long_kws': list(all_phrases),
+            'short_kws': short_kws,
+            'amazon_keys': [clean_name] + [s.lower().strip() for s in extra_syns],
+            'is_generic': original_name in GENERIC_CATEGORIES,
+            'max_samples': get_max_samples(original_name),
+            'depth': current_depth,
+            'path': tree_info.get('path', ''),
+        })
+
+    print(f"🎯 Đã lọc và giữ lại {len(categories)} nhãn sâu nhất (Max Depth <= 5).")
+    return categories, memo_tree
+
 
 def build_lookup_indexes(categories):
     """Xây dựng Cây Trie Aho-Corasick để tìm kiếm O(N)"""
@@ -330,10 +368,11 @@ def build_lookup_indexes(categories):
         cids_unique = list(set(cids))
 
         # Flashtext sẽ trả về chuỗi cấu trúc: "score|cid1,cid2" khi keyword được tìm thấy
-        clean_name = f"{score}|{','.join(cids_unique)}"
-        kp.add_keyword(kw, clean_name)
+        clean_obj = (score, cids_unique)
+        kp.add_keyword(kw, clean_obj)
 
     return amazon_lookup, kp
+
 
 # ─────────────────────────────────────────────
 # 5. THUẬT TOÁN MATCHING NHANH NHƯ CHỚP
@@ -345,22 +384,23 @@ def match_by_amazon_cat(amazon_cats, amazon_lookup):
         if key in amazon_lookup: return amazon_lookup[key]
     return None
 
+
 def match_by_text_scored(full_text, kp, cat_dict, min_score=2.0):
     """
     Sử dụng Aho-Corasick: Thay vì quét 1900 danh mục * số từ trong văn bản,
     ta chỉ quét đúng 1 đường thẳng dọc theo văn bản là ra tất cả keyword.
     """
-    scores  = defaultdict(float)
+    scores = defaultdict(float)
 
     # O(N) extraction! Cực kỳ nhanh.
     found_matches = kp.extract_keywords(full_text)
     if not found_matches:
         return []
 
+    # Tối ưu O(1) không xử lý chuỗi:
     for hit in found_matches:
-        score_str, cids_str = hit.split('|')
-        score = float(score_str)
-        for cid in cids_str.split(','):
+        score, cids = hit  # Unpack tuple trực tiếp, không split, không parse float lại
+        for cid in cids:
             scores[cid] += score
 
     qualified = [(cid, s) for cid, s in scores.items() if s >= min_score]
@@ -369,34 +409,54 @@ def match_by_text_scored(full_text, kp, cat_dict, min_score=2.0):
     qualified.sort(key=lambda x: -x[1])
     return [cat_dict[cid] for cid, _ in qualified[:4]]
 
-# ─────────────────────────────────────────────
-# 6. DATA AUGMENTATION
-# ─────────────────────────────────────────────
-def generate_variations(title: str) -> list:
-    words = title.split()
-    variants = [title]
-    if len(words) > 4: variants.append(' '.join(words[2:]))
-    if len(words) > 4: variants.append(' '.join(words[:-2]))
-    if len(words) > 6:
-        mid = len(words) // 2
-        variants.append(' '.join(words[mid-2:mid+2]))
 
-    seen, result = set(), []
-    for v in variants:
-        v = v.strip()
-        if v and len(v.split()) >= 3 and v not in seen:
-            seen.add(v)
-            result.append(v)
-    return result
+# ─────────────────────────────────────────────
+# 6. DATA AUGMENTATION (Issue 2: Improved Augmentor)
+# ─────────────────────────────────────────────
+try:
+    from app.utils.training_model.augmentor import TextAugmentor
+    from app.utils.training_model.config_loader import load_word_synonyms
 
-def make_synonym_combos(phrases: list) -> list:
-    combos = []
-    multi  = [p for p in phrases if len(p.split()) >= 2]
-    for i in range(len(multi)):
-        for j in range(i + 1, min(i + 4, len(multi))):
-            combo = f"{multi[i]} {multi[j]}"
-            if 3 <= len(combo.split()) <= 10: combos.append(combo)
-    return combos
+    _word_syns = load_word_synonyms()
+    _aug_config = pipeline_config.get("augmentation", {}) if _CONFIG_LOADED else {}
+    augmentor = TextAugmentor(word_synonyms=_word_syns, config=_aug_config)
+
+
+    def generate_variations(title: str) -> list:
+        return augmentor.generate_variations(title)
+
+
+    def make_synonym_combos(phrases: list) -> list:
+        return augmentor.make_synonym_combos(phrases)
+
+except (ImportError, Exception):
+    # Fallback: giữ augmentation cũ nếu không load được augmentor
+    def generate_variations(title: str) -> list:
+        words = title.split()
+        variants = [title]
+        if len(words) > 4: variants.append(' '.join(words[2:]))
+        if len(words) > 4: variants.append(' '.join(words[:-2]))
+        if len(words) > 6:
+            mid = len(words) // 2
+            variants.append(' '.join(words[mid - 2:mid + 2]))
+        seen, result = set(), []
+        for v in variants:
+            v = v.strip()
+            if v and len(v.split()) >= 3 and v not in seen:
+                seen.add(v)
+                result.append(v)
+        return result
+
+
+    def make_synonym_combos(phrases: list) -> list:
+        combos = []
+        multi = [p for p in phrases if len(p.split()) >= 2]
+        for i in range(len(multi)):
+            for j in range(i + 1, min(i + 4, len(multi))):
+                combo = f"{multi[i]} {multi[j]}"
+                if 3 <= len(combo.split()) <= 10: combos.append(combo)
+        return combos
+
 
 # ─────────────────────────────────────────────
 # 7. CHƯƠNG TRÌNH CHÍNH (HYBRID ENGINE)
@@ -408,11 +468,11 @@ def generate_hybrid():
         return
 
     print(f"📂 Đang tải và lập chỉ mục danh mục: {CATEGORY_FILE}")
-    categories = load_categories(CATEGORY_FILE)
+    categories, cat_tree = load_categories(CATEGORY_FILE)
 
     # Tạo dictionary để truy xuất nhanh category bằng ID
     cat_dict = {cat['id']: cat for cat in categories}
-    cat_max_map  = {cat['id']: cat['max_samples'] for cat in categories}
+    cat_max_map = {cat['id']: cat['max_samples'] for cat in categories}
 
     print(f"⚡ Đang nén các từ khóa vào Cây Trie Aho-Corasick...")
     amazon_lookup, kp = build_lookup_indexes(categories)
@@ -420,19 +480,25 @@ def generate_hybrid():
     existing_queries = defaultdict(set)
     per_cat_count = defaultdict(int)
 
-    buf_ids, buf_names, buf_queries = [], [], []
+    buf_ids, buf_names, buf_queries, buf_paths, buf_depths = [], [], [], [], []
     chunk_id = 0
 
-    total_read = total_match = amazon_hits = text_hits = both_hits = 0
+    total_read = total_match = amazon_hits = text_hits = both_hits = llm_hits = 0
+
+    # Bộ sưu unmatched samples cho LLM fallback (Issue 3)
+    unmatched_samples = []
+    MAX_UNMATCHED_BUFFER = 5_000  # Giới hạn số mẫu gửi LLM để tiết kiệm chi phí
 
     def save_chunk(is_final=False):
         nonlocal chunk_id
         if not buf_ids: return
 
         table = pa.table({
-            'category_id':   pa.array(buf_ids, type=pa.string()),
+            'category_id': pa.array(buf_ids, type=pa.string()),
             'category_name': pa.array(buf_names, type=pa.string()),
-            'search_query':  pa.array(buf_queries, type=pa.string()),
+            'search_query': pa.array(buf_queries, type=pa.string()),
+            'category_path': pa.array(buf_paths, type=pa.string()),
+            'category_depth': pa.array(buf_depths, type=pa.int32()),
         })
 
         suffix = "final" if is_final else str(chunk_id)
@@ -440,16 +506,22 @@ def generate_hybrid():
         pq.write_table(table, file_path, compression='snappy')
         print(f"   💾 Đã lưu chunk xuống đĩa: {file_path} ({len(buf_ids):,} dòng)")
 
-        buf_ids.clear(); buf_names.clear(); buf_queries.clear()
+        buf_ids.clear()
+        buf_names.clear()
+        buf_queries.clear()
+        buf_paths.clear()
+        buf_depths.clear()
         chunk_id += 1
 
-    def try_add_hybrid(cat_id, cat_name, max_s, query):
+    def try_add_hybrid(cat_id, cat_name, max_s, query, path='', depth=0):
         if per_cat_count[cat_id] >= max_s or query in existing_queries[cat_id]:
             return False
 
         buf_ids.append(cat_id)
         buf_names.append(cat_name)
         buf_queries.append(query)
+        buf_paths.append(path)
+        buf_depths.append(depth)
 
         existing_queries[cat_id].add(query)
         per_cat_count[cat_id] += 1
@@ -459,66 +531,135 @@ def generate_hybrid():
         return True
 
     # ──────────────────────────────────────────
-    # PASS 1: ĐỌC THEO LÔ (BATCH PROCESSING)
+    # PASS 1: ĐỌC TRỰC TIẾP STREAM & DỪNG SỚM (OPTIMIZED I/O & EARLY STOPPING)
     # ──────────────────────────────────────────
     for meta_file in meta_files:
         print(f"\n📖 Đang đọc JSONL từ: {os.path.basename(meta_file)}")
+
         with gzip.open(meta_file, 'rt', encoding='utf-8', errors='replace') as f:
-            while True:
-                # Tối ưu I/O: Đọc 20,000 dòng 1 lúc vào RAM rồi mới xử lý
-                lines = list(islice(f, 20_000))
-                if not lines:
-                    break
+            # SỬA MỤC 3: Duyệt trực tiếp qua file object, bỏ islice để tối ưu C-level buffering
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
 
-                for line in lines:
-                    line = line.strip()
-                    if not line: continue
+                total_read += 1
 
-                    total_read += 1
-                    if total_read % 10_000 == 0:
-                        matched_cats_n = sum(1 for c in per_cat_count if per_cat_count[c] > 0)
-                        print(f"   Đã quét {total_read:>10,} dòng | Tìm thấy match: {total_match:,} | Số nhãn đã học: {matched_cats_n}")
+                # In tiến trình định kỳ
+                if total_read % 10_000 == 0:
+                    matched_cats_n = sum(1 for c in per_cat_count if per_cat_count[c] > 0)
+                    print(
+                        f"   Đã quét {total_read:>10,} dòng | Tìm thấy match: {total_match:,} | Số nhãn đã học: {matched_cats_n}")
 
-                    try:
-                        data = json.loads(line)
-                    except json.JSONDecodeError:
-                        try:
-                            data = ast.literal_eval(line)
-                        except Exception:
-                            continue
+                # SỬA MỤC 4: Logic kiểm tra điều kiện dừng sớm (Early Stopping) sau mỗi 100,000 dòng
+                if total_read % 100_000 == 0:
+                    # Kiểm tra xem có nhãn nào chưa đạt tối đa số mẫu (max_samples) không
+                    # Nếu TẤT CẢ các nhãn đã đạt ĐỦ HOẶC VƯỢT max_samples -> dừng sớm
+                    is_all_filled = all(per_cat_count[cid] >= cat_max_map[cid] for cid in cat_dict)
+                    if is_all_filled:
+                        print("\n🎉 [Early Stopping] Tất cả 1,900+ danh mục đã thu thập đủ tối đa số mẫu yêu cầu!")
+                        print("   Hệ thống tự động ngắt tiến trình quét file để tiết kiệm thời gian.")
+                        break  # Thoát khỏi vòng lặp đọc dòng của file hiện tại
 
-                    title = clean_title(data.get('title', ''))
-                    if not title or len(title.split()) < 3: continue
+                # Thử parse JSON (Bỏ hẳn ast.literal_eval ở mục 1 để tránh sập tốc độ)
+                try:
+                    data = json.loads(line)
+                except json.JSONDecodeError:
+                    continue  # Dòng lỗi thì bỏ qua ngay để giữ tốc độ tuyến tính
 
-                    desc_snippet = extract_desc_snippet(data.get('description', ''))
-                    full_text    = title + ' ' + desc_snippet
-                    amazon_cats  = data.get('category', [])
-                    if isinstance(amazon_cats, str): amazon_cats = [amazon_cats]
+                title = clean_title(data.get('title', ''))
+                if not title or len(title.split()) < 3:
+                    continue
 
-                    matched_dict = {}
+                desc_snippet = extract_desc_snippet(data.get('description', ''))
+                full_text = title + ' ' + desc_snippet
+                amazon_cats = data.get('category', [])
+                if isinstance(amazon_cats, str):
+                    amazon_cats = [amazon_cats]
 
-                    # 1) Amazon leaf-first
-                    amazon_cat = match_by_amazon_cat(amazon_cats, amazon_lookup)
-                    if amazon_cat:
-                        matched_dict[amazon_cat['id']] = amazon_cat
-                        amazon_hits += 1
+                matched_dict = {}
 
-                    # 2) Text phrase scoring BẰNG FLASHTEXT
-                    text_cats = match_by_text_scored(full_text, kp, cat_dict, min_score=2.0)
-                    for cat in text_cats:
-                        if cat['id'] not in matched_dict:
-                            matched_dict[cat['id']] = cat
-                            text_hits += 1
-                        else:
-                            both_hits += 1
+                # 1) Amazon leaf-first
+                amazon_cat = match_by_amazon_cat(amazon_cats, amazon_lookup)
+                if amazon_cat:
+                    matched_dict[amazon_cat['id']] = amazon_cat
+                    amazon_hits += 1
 
-                    for cat in matched_dict.values():
-                        cid, cat_name, max_s = cat['id'], cat['original_name'], cat_max_map[cat['id']]
-                        if try_add_hybrid(cid, cat_name, max_s, title):
+                # 2) Text phrase scoring BẰNG FLASHTEXT (Đã tối ưu Tuple unpack ở mục 2)
+                text_cats = match_by_text_scored(full_text, kp, cat_dict, min_score=2.0)
+                for cat in text_cats:
+                    if cat['id'] not in matched_dict:
+                        matched_dict[cat['id']] = cat
+                        text_hits += 1
+                    else:
+                        both_hits += 1
+
+                for cat in matched_dict.values():
+                    cid, cat_name, max_s = cat['id'], cat['original_name'], cat_max_map[cat['id']]
+                    cat_path, cat_depth = cat.get('path', ''), cat.get('depth', 0)
+                    if try_add_hybrid(cid, cat_name, max_s, title, cat_path, cat_depth):
+                        total_match += 1
+                    if desc_snippet and len(desc_snippet.split()) >= 4:
+                        if try_add_hybrid(cid, cat_name, max_s, desc_snippet, cat_path, cat_depth):
                             total_match += 1
-                        if desc_snippet and len(desc_snippet.split()) >= 4:
-                            if try_add_hybrid(cid, cat_name, max_s, desc_snippet):
-                                total_match += 1
+
+                # Không match được → thu vào buffer cho LLM fallback
+                if not matched_dict and len(unmatched_samples) < MAX_UNMATCHED_BUFFER:
+                    unmatched_samples.append({
+                        "title": title,
+                        "desc_snippet": desc_snippet,
+                        "full_text": full_text,
+                        "amazon_cats": amazon_cats,
+                    })
+
+            # Nếu vòng lặp bên trong bị break do Early Stopping, break tiếp vòng lặp ngoài (meta_files)
+            else:
+                continue
+            break
+
+    # ──────────────────────────────────────────
+    # PASS 1.5: LLM FALLBACK (Issue 3: Hybrid Pipeline)
+    # ──────────────────────────────────────────
+    # if unmatched_samples:
+    #     print(f"\n🤖 LLM Fallback: {len(unmatched_samples)} mẫu không match được bằng Flashtext.")
+    #     print(f"   Đang gửi đến Gemini API để phân loại bằng ngữ nghĩa...")
+    #
+    #     try:
+    #         from app.utils.training_model.llm_fallback_classifier import LLMFallbackClassifier
+    #
+    #         def progress_cb(processed, total):
+    #             if processed % 100 == 0 or processed == total:
+    #                 print(f"   LLM đã xử lý: {processed}/{total} batches")
+    #
+    #         llm = LLMFallbackClassifier(batch_size=20, score_threshold=0.5)
+    #         all_cat_ids = [cat['id'] for cat in categories]
+    #
+    #         new_matches = llm.process_unmatched(
+    #             unmatched_samples, all_cat_ids, cat_tree, progress_callback=progress_cb,
+    #         )
+    #
+    #         for match in new_matches:
+    #             cid = match["category_id"]
+    #             cat = cat_dict.get(cid)
+    #             if cat:
+    #                 cat_name = cat['original_name']
+    #                 max_s = cat['max_samples']
+    #                 cat_path = match.get("category_path", cat.get('path', ''))
+    #                 cat_depth = match.get("category_depth", cat.get('depth', 0))
+    #                 query = match["full_text"]
+    #
+    #                 if try_add_hybrid(cid, cat_name, max_s, query, cat_path, cat_depth):
+    #                     total_match += 1
+    #                     llm_hits += 1
+    #
+    #         print(f"   LLM Fallback thành công: {llm_hits}/{len(unmatched_samples)} mẫu được phân loại")
+    #
+    #     except ImportError:
+    #         print("   ⚠️ LLM fallback không khả dụng (thiếu dependency). Bỏ qua.")
+    #     except Exception as e:
+    #         print(f"   ⚠️ LLM fallback thất bại: {e}")
+    # else:
+    #     print(f"\n✅ Tất cả mẫu đã được match bằng Flashtext. Không cần LLM fallback.")
 
     # ──────────────────────────────────────────
     # PASS 2 & 3: AUGMENTATION VÀ FORCE FILL
@@ -528,6 +669,7 @@ def generate_hybrid():
 
     for cat in categories:
         cid, cat_name, max_s = cat['id'], cat['original_name'], cat['max_samples']
+        cat_path, cat_depth = cat.get('path', ''), cat.get('depth', 0)
         current = per_cat_count[cid]
 
         if current < MIN_SAMPLES_TARGET:
@@ -535,26 +677,30 @@ def generate_hybrid():
             for t in list(existing_queries[cid]):
                 for v in generate_variations(t):
                     if variation_added >= need: break
-                    if try_add_hybrid(cid, cat_name, max_s, v): variation_added += 1
+                    if try_add_hybrid(cid, cat_name, max_s, v, cat_path, cat_depth): variation_added += 1
 
             for phrase in cat['long_kws']:
-                if try_add_hybrid(cid, cat_name, max_s, phrase): variation_added += 1
+                if try_add_hybrid(cid, cat_name, max_s, phrase, cat_path, cat_depth): variation_added += 1
             for combo in make_synonym_combos(cat['long_kws']):
-                if try_add_hybrid(cid, cat_name, max_s, combo): variation_added += 1
+                if try_add_hybrid(cid, cat_name, max_s, combo, cat_path, cat_depth): variation_added += 1
 
         if per_cat_count[cid] == 0:
             all_candidates = list(cat['long_kws']) + make_synonym_combos(cat['long_kws'])
             for q in all_candidates:
-                if try_add_hybrid(cid, cat_name, max_s, q): variation_added += 1
+                if try_add_hybrid(cid, cat_name, max_s, q, cat_path, cat_depth): variation_added += 1
 
     save_chunk(is_final=True)
 
-    print(f"\n{'='*65}")
-    print(f"  HOÀN THÀNH — ULTIMATE PIPELINE (1900+ Categories)")
-    print(f"{'='*65}")
+    print(f"\n{'=' * 65}")
+    print(f"  HOÀN THÀNH — HYBRID PIPELINE v5 ({len(categories)} Categories)")
+    print(f"{'=' * 65}")
     print(f"  Tổng dòng đọc (từ JSONL) : {total_read:>10,}")
     print(f"  Tổng dòng đã xuất ra     : {sum(per_cat_count.values()):>10,}")
-    print(f"{'='*65}")
+    print(f"  Amazon hits               : {amazon_hits:>10,}")
+    print(f"  Flashtext text hits       : {text_hits:>10,}")
+    print(f"  LLM fallback hits         : {llm_hits:>10,}")
+    print(f"{'=' * 65}")
+
 
 if __name__ == "__main__":
     generate_hybrid()

@@ -5,6 +5,9 @@ Fine-tune RoBERTa-base từ đầu cho bài toán phân loại danh mục sản 
 """
 
 import os
+import csv
+import argparse
+from collections import defaultdict
 
 # 1. Ép hệ thống chỉ dùng GPU số 0
 os.environ["CUDA_VISIBLE_DEVICES"] = "0"
@@ -24,7 +27,7 @@ from sklearn.metrics import accuracy_score, f1_score, classification_report
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import LabelEncoder
 from sklearn.utils.class_weight import compute_class_weight
-from torch.nn import CrossEntropyLoss
+from torch.nn import CrossEntropyLoss, functional as F
 from transformers import (
     AutoModelForSequenceClassification,
     AutoTokenizer,
@@ -89,16 +92,36 @@ class ShoppingDataset(torch.utils.data.Dataset):
 
 def main():
     # ─────────────────────────────────────────────
+    # CLI Arguments (Issue 1: Hierarchical training)
+    # ─────────────────────────────────────────────
+    parser = argparse.ArgumentParser(description="Fine-tune RoBERTa for product classification")
+    parser.add_argument("--target-depth", type=int, default=None,
+                        help="Target depth for hierarchical loss. None = flat classification.")
+    parser.add_argument("--hierarchy-weight", type=float, default=0.1,
+                        help="Weight for hierarchical consistency penalty (default: 0.1)")
+    parser.add_argument("--category-csv", type=str, default=None,
+                        help="Path to category.csv for building parent-child map")
+    cli_args = parser.parse_args()
+
+    # ─────────────────────────────────────────────
     # 1. LOAD DATA
     # ─────────────────────────────────────────────
     print("=" * 55)
-    print("  FINE-TUNE RoBERTa — Product Category Classifier v2")
+    print("  FINE-TUNE RoBERTa — Product Category Classifier v3")
     print("=" * 55)
 
     print(f"\n📂 Tải data: {CSV_PATH}")
     df = pd.read_csv(CSV_PATH, dtype={'category_id': str})
-    df = df[["search_query", "category_id", "category_name"]].dropna()
+    # Đọc cột mới nếu có (backward compatible)
+    available_cols = [c for c in ["search_query", "category_id", "category_name",
+                                    "category_path", "category_depth"] if c in df.columns]
+    df = df[available_cols].dropna(subset=["search_query", "category_id", "category_name"])
+    has_hierarchical = "category_path" in df.columns
     print(f"   Tổng mẫu: {len(df):,} | Số nhãn: {df['category_id'].nunique()}")
+    if has_hierarchical:
+        print(f"   Hierarchical context: CÓ (category_path, category_depth)")
+    else:
+        print(f"   Hierarchical context: KHÔNG (flat classification)")
 
     counts = df["category_id"].value_counts()
     imbalance_ratio = counts.max() / counts.min()
@@ -127,6 +150,40 @@ def main():
 
     texts  = df["search_query"].tolist()
     labels = df["label"].tolist()
+
+    # ─────────────────────────────────────────────
+    # 3b. BUILD PARENT-CHILD MAP (Hierarchical Loss)
+    # ─────────────────────────────────────────────
+    parent_label_map = {}  # child_label_idx -> parent_label_idx
+
+    def build_parent_label_map(category_csv_path):
+        """Build mapping child_idx -> parent_idx from category tree."""
+        rows_by_id = {}
+        with open(category_csv_path, 'r', encoding='utf-8') as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                rows_by_id[row['id'].strip()] = row
+
+        label_classes_set = set(label_encoder.classes_)
+        for cid_str in label_encoder.classes_:
+            parent_id = rows_by_id.get(cid_str, {}).get('parent_id', '').strip()
+            if parent_id and parent_id in label_classes_set:
+                child_idx = label_encoder.transform([cid_str])[0]
+                parent_idx = label_encoder.transform([parent_id])[0]
+                parent_label_map[child_idx] = parent_idx
+
+    if cli_args.category_csv:
+        try:
+            build_parent_label_map(cli_args.category_csv)
+            print(f"   Parent-child pairs: {len(parent_label_map)}")
+        except Exception as e:
+            print(f"   ⚠️ Không thể load category tree: {e}")
+
+    use_hierarchical_loss = bool(parent_label_map) and cli_args.hierarchy_weight > 0
+    if use_hierarchical_loss:
+        print(f"   Hierarchical loss: BẬT (weight={cli_args.hierarchy_weight})")
+    else:
+        print(f"   Hierarchical loss: TẮT")
 
     # ─────────────────────────────────────────────
     # 3. STRATIFIED SPLIT
@@ -198,15 +255,45 @@ def main():
     # ─────────────────────────────────────────────
     # 9. CUSTOM TRAINER
     # ─────────────────────────────────────────────
-    class WeightedTrainer(Trainer):
+    class HierarchicalWeightedTrainer(Trainer):
+        """Custom Trainer với class weights + hierarchical consistency penalty."""
+        def __init__(self, hierarchy_weight=0.1, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.hierarchy_weight = hierarchy_weight
+
         def compute_loss(self, model, inputs, return_outputs=False, **kwargs):
             labels_local  = inputs.pop("labels")
             outputs = model(**inputs)
+
+            # Base cross-entropy với class weights + label smoothing
             loss_fn = CrossEntropyLoss(weight=weights_tensor, label_smoothing=0.1)
-            loss    = loss_fn(outputs.logits, labels_local)
+            loss = loss_fn(outputs.logits, labels_local)
+
+            # Hierarchical consistency penalty:
+            # Nếu child logit > parent logit + margin thì phạt
+            if use_hierarchical_loss and self.hierarchy_weight > 0:
+                h_loss = torch.tensor(0.0, device=outputs.logits.device)
+                count = 0
+                for child_idx, parent_idx in parent_label_map.items():
+                    # Soft constraint: child logit nên <= parent logit + margin
+                    h_loss += F.relu(
+                        outputs.logits[:, child_idx] - outputs.logits[:, parent_idx] - 0.5
+                    ).mean()
+                    count += 1
+                if count > 0:
+                    loss += self.hierarchy_weight * (h_loss / count)
+
             return (loss, outputs) if return_outputs else loss
 
-    TrainerClass = WeightedTrainer if use_class_weights else Trainer
+    if use_hierarchical_loss:
+        TrainerClass = HierarchicalWeightedTrainer
+        trainer_kwargs = {"hierarchy_weight": cli_args.hierarchy_weight}
+    elif use_class_weights:
+        TrainerClass = Trainer
+        trainer_kwargs = {}
+    else:
+        TrainerClass = Trainer
+        trainer_kwargs = {}
 
     # ─────────────────────────────────────────────
     # 10. TRAINING ARGUMENTS
@@ -240,6 +327,7 @@ def main():
     # 11. TRAIN
     # ─────────────────────────────────────────────
     trainer = TrainerClass(
+        **trainer_kwargs,
         model           = model,
         args            = training_args,
         train_dataset   = train_dataset,
@@ -289,18 +377,21 @@ def main():
     joblib.dump(label_encoder, os.path.join(OUTPUT_MODEL, "label_encoder.joblib"))
 
     metadata = {
-        "version":           "v3",
-        "pretrained_model":  PRETRAINED_MODEL,
-        "num_labels":        num_labels,
-        "max_length":        MAX_LENGTH,
-        "use_class_weights": use_class_weights,
-        "imbalance_ratio":   round(float(imbalance_ratio), 2),
-        "train_samples":     len(X_train),
-        "val_samples":       len(X_val),
-        "test_samples":      len(X_test),
-        "test_accuracy":     round(acc, 4),
-        "test_f1_macro":     round(f1_mac, 4),
-        "test_f1_weighted":  round(f1_w, 4),
+        "version":              "v3",
+        "pretrained_model":     PRETRAINED_MODEL,
+        "num_labels":           num_labels,
+        "max_length":           MAX_LENGTH,
+        "use_class_weights":    use_class_weights,
+        "use_hierarchical_loss": use_hierarchical_loss,
+        "hierarchy_weight":     cli_args.hierarchy_weight if use_hierarchical_loss else None,
+        "parent_label_pairs":    len(parent_label_map),
+        "imbalance_ratio":      round(float(imbalance_ratio), 2),
+        "train_samples":        len(X_train),
+        "val_samples":          len(X_val),
+        "test_samples":         len(X_test),
+        "test_accuracy":        round(acc, 4),
+        "test_f1_macro":        round(f1_mac, 4),
+        "test_f1_weighted":     round(f1_w, 4),
     }
     meta_path = os.path.join(OUTPUT_MODEL, "training_metadata.json")
     with open(meta_path, 'w', encoding='utf-8') as f:
