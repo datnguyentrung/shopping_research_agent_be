@@ -50,8 +50,18 @@ async def category_drilldown_handler(
         action: Hành động từ giao diện, thường là 'SUBMIT_SURVEY' khi người dùng chọn một danh mục cụ thể.
         data: Tên hoặc thông tin của danh mục vừa được click/chọn.
     """
-    session_id = getattr(context, "session_id", "unknown")
-    session_data = context.session_data
+    print("🔥 [DEBUG] category_drilldown_handler được gọi!", action, data)
+
+    # Lấy session object từ context của ADK
+    session_obj = getattr(context, "session", None)
+
+    # Rút trích session_id an toàn
+    session_id = getattr(context, "session_id", getattr(session_obj, "id", "unknown"))
+
+    # Rút trích state (bộ nhớ) an toàn từ session.state
+    session_data = getattr(session_obj, "state", {}) if session_obj else getattr(context, "state", {})
+    if session_data is None:
+        session_data = {}
 
     if action != "SUBMIT_SURVEY":
         return {"status": "ignored", "message": "Hành động không được hỗ trợ trong luồng này."}

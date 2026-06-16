@@ -40,8 +40,16 @@ async def questionnaire_handler(
             data: Dữ liệu tùy chọn mà người dùng đã chọn (Ví dụ: mảng các option hoặc text giá trị).
         """
 
-    session_id = getattr(context, "session_id", "unknown")
-    session_data = context.session_data
+    # Lấy session object từ context của ADK
+    session_obj = getattr(context, "session", None)
+
+    # Rút trích session_id an toàn
+    session_id = getattr(context, "session_id", getattr(session_obj, "id", "unknown"))
+
+    # Rút trích state (bộ nhớ) an toàn từ session.state
+    session_data = getattr(session_obj, "state", {}) if session_obj else getattr(context, "state", {})
+    if session_data is None:
+        session_data = {}
 
     # Đảm bảo khởi tạo các cấu trúc dữ liệu cơ bản trong session
     if "answers" not in session_data: session_data["answers"] = []

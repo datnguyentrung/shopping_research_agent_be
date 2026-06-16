@@ -71,8 +71,16 @@ async def handle_product_swipe_action(
         reason: Lý do từ chối nếu decision là 'dislike' (Ví dụ: 'Giá quá cao', 'Thương hiệu', hoặc lý do tự do).
     """
     # 1. Lấy dữ liệu Session hiện tại từ ADK CallbackContext
-    session_id = getattr(context, "session_id", "unknown")
-    session_data = context.session_data # Giả định ADK quản lý dict session_data
+    # Lấy session object từ context của ADK
+    session_obj = getattr(context, "session", None)
+
+    # Rút trích session_id an toàn
+    session_id = getattr(context, "session_id", getattr(session_obj, "id", "unknown"))
+
+    # Rút trích state (bộ nhớ) an toàn từ session.state
+    session_data = getattr(session_obj, "state", {}) if session_obj else getattr(context, "state", {})
+    if session_data is None:
+        session_data = {}
 
     user_id = session_data.get("user_id")
     product_name = target_product.get("name", "")

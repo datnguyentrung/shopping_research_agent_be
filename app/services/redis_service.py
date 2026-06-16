@@ -1,9 +1,9 @@
 import redis.asyncio as redis
 import json
-import logging
+
 
 from app.core.config import settings
-
+import logging
 # Khởi tạo logger
 logger = logging.getLogger(__name__)
 

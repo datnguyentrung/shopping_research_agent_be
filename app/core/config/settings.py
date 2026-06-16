@@ -14,7 +14,6 @@ class Settings(BaseSettings):
     DB_NAME: str = "shopping_research_agent"
     DB_USER: str = "postgres"
     DB_PASSWORD: str = "postgres"
-    DATABASE_URL: str = "postgresql+asyncpg://root:31102005@localhost:5433/version_4"
 
     # --- Các biến API Keys & Cloud ---
     GOOGLE_API_KEY: str = ""

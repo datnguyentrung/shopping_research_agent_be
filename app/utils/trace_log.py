@@ -74,7 +74,7 @@ def trace_print(trace_id: str, component: str, stage: str, **details: Any) -> No
         print(json.dumps(details, ensure_ascii=False, indent=2, default=str))
 
 
-def before_tool_callback(tool: BaseTool, arguments: dict[str, Any], context: CallbackContext) -> None:
+def before_tool_callback(tool: BaseTool, args: dict[str, Any], **kwargs) -> None:
     """
     Callback này tự động chạy ngay TRƯỚC KHI agent thực thi một tool.
     Ta dùng nó để stream UI chunk về cho Frontend.
@@ -99,6 +99,15 @@ def before_tool_callback(tool: BaseTool, arguments: dict[str, Any], context: Cal
             "a2ui": {
                 "type": "a2ui_processing_status",
                 "data": {"statusText": "Lục lọi hàng ngàn kho hàng tìm sản phẩm...", "progressPercent": 60}
+            }
+        }
+    elif tool_name == "category_drilldown_handler":
+        # Mình bổ sung thêm cái này cho bạn dựa trên logic bài trước
+        ui_chunk = {
+            "type": "a2ui",
+            "a2ui": {
+                "type": "a2ui_processing_status",
+                "data": {"statusText": "Đang đào sâu phân loại danh mục...", "progressPercent": 30}
             }
         }
 
