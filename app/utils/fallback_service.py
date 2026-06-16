@@ -2,6 +2,7 @@ import json
 import logging
 from typing import AsyncGenerator
 from google.genai import types
+from google.adk.agents import LlmAgent
 import base64
 from app.core.llm_models import MODELS_TO_TRY
 from app.utils.request_model_service import get_client, get_client_cloud
@@ -9,6 +10,12 @@ from app.utils.request_model_service import get_client, get_client_cloud
 # Danh sách các mã lỗi liên quan đến quá tải mạng/hết Quota để kích hoạt Fallback
 RETRY_ERRORS = ["503", "UNAVAILABLE", "529", "429", "RESOURCE_EXHAUSTED"]
 logger = logging.getLogger(__name__)
+
+
+def _is_retryable_error(error: Exception) -> bool:
+    """Check if the error is retryable (overloaded / quota / unavailable)."""
+    error_msg = str(error)
+    return any(err in error_msg for err in RETRY_ERRORS)
 
 def _safe_json_loads(json_str: str, default_val: dict) -> dict:
     """Helper: Parse JSON an toàn, cắt bỏ các markdown code block thừa nếu có."""
@@ -93,3 +100,60 @@ async def generate_stream_with_fallback_async(
 
     # Nếu chạy hết vòng lặp mà vẫn lỗi
     yield "\n\n*Hệ thống đang quá tải, không thể xử lý yêu cầu lúc này. Bạn vui lòng thử lại sau nhé!*"
+
+
+async def run_llm_agent_with_fallback(
+        name: str,
+        instruction: str,
+        prompt: str,
+        tools: list | None = None,
+        before_tool_callback=None,
+        output_schema=None,
+        output_key: str | None = None,
+        models: list[str] | None = None,
+) -> object:
+    """
+    Chạy LlmAgent với cơ chế fallback qua nhiều model.
+
+    Khi 1 model lỗi 503/UNAVAILABLE/429/... sẽ tự động thử model tiếp theo
+    trong MODELS_TO_TRY cho đến khi thành công hoặc hết danh sách.
+
+    Returns:
+        response.output của LlmAgent chạy thành công đầu tiên.
+    """
+    models_to_try = models or MODELS_TO_TRY
+
+    for model in models_to_try:
+        try:
+            logger.info(f"[Fallback] Đang thử model '{model}' cho agent '{name}'...")
+
+            agent = LlmAgent(
+                name=name,
+                model=model,
+                instruction=instruction,
+                tools=tools or [],
+                before_tool_callback=before_tool_callback,
+                output_schema=output_schema,
+                output_key=output_key,
+            )
+
+            response = await agent.run(prompt=prompt)
+            logger.info(f"[Fallback] Model '{model}' thành công cho agent '{name}'.")
+            return response.output
+
+        except Exception as e:
+            error_msg = str(e)
+            logger.warning(f"[Fallback] Model '{model}' thất bại cho agent '{name}': {error_msg}")
+
+            if _is_retryable_error(e):
+                logger.info(f"[Fallback] Lỗi retryable '{model}'. Chuyển sang model tiếp theo...")
+                continue
+
+            # Lỗi nghiêm trọng (prompt lỗi, schema lỗi...) -> raise ngay
+            logger.error(f"[Fallback] Lỗi nghiêm trọng từ '{model}': {error_msg}")
+            raise e
+
+    raise RuntimeError(
+        f"Tất cả {len(models_to_try)} model đều thất bại cho agent '{name}'. "
+        "Hệ thống đang quá tải hoặc hết quota."
+    )

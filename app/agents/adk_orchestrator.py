@@ -10,6 +10,7 @@ from app.core.shopping_flow.handlers.initial import (
     analyze_and_categorize_request,
     search_and_rank_products
 )
+from app.core.llm_models import MODELS_TO_TRY
 
 
 # ==========================================
@@ -32,20 +33,31 @@ NGUYÊN TẮC QUẢN LÝ LUỒNG TỰ ĐỘNG:
 """
 
 # ==========================================
+# SHARED TOOLS LIST
+# ==========================================
+ORCHESTRATOR_TOOLS = [
+    analyze_and_categorize_request,
+    search_and_rank_products,
+    category_drilldown_handler,
+    questionnaire_handler,
+    handle_product_swipe_action,
+]
+
+
+def create_orchestrator_agent(model: str) -> LlmAgent:
+    """Tạo orchestrator agent với model cụ thể."""
+    return LlmAgent(
+        name="ShoppingOrchestrator",
+        model=model,
+        instruction=ORCHESTRATOR_INSTRUCTION,
+        tools=ORCHESTRATOR_TOOLS,
+        before_tool_callback=before_tool_callback,
+    )
+
+
+# ==========================================
 # KHỞI TẠO ORCHESTRATOR CHÍNH (SINGLE CORE)
 # ==========================================
 # Đưa toàn bộ công cụ vào một Agent duy nhất để LLM tự do điều phối linh hoạt (Intent-Driven)
 
-shopping_orchestrator = LlmAgent(
-    name="ShoppingOrchestrator",
-    model="gemini-2.5-flash",  # Giữ nguyên model của anh
-    instruction=ORCHESTRATOR_INSTRUCTION,
-    tools=[
-        analyze_and_categorize_request,
-        search_and_rank_products,
-        category_drilldown_handler,
-        questionnaire_handler,
-        handle_product_swipe_action
-    ],
-    before_tool_callback=before_tool_callback  # Đăng ký callback hiển thị UX Progress Bar
-)
+shopping_orchestrator = create_orchestrator_agent(MODELS_TO_TRY[0])

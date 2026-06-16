@@ -1,7 +1,8 @@
+import asyncio
 import json
-import time
-from datetime import datetime
-from typing import Any, Optional
+import uuid
+
+from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
@@ -9,59 +10,241 @@ from sse_starlette import EventSourceResponse
 
 from app.core.artifacts import artifact_service
 from app.core.security import get_current_user_optional
-from app.agents.adk_orchestrator import shopping_orchestrator  # Sẽ import instance của ADK Agent ở bước tiếp theofrom app.memory.session_store import session_service
-from app.models.ui_chunks import ChatRequest, ErrorChunk, DoneChunk
+from app.agents.adk_orchestrator import shopping_orchestrator, create_orchestrator_agent
+from app.core.llm_models import MODELS_TO_TRY
 from app.memory.session_store import session_service
+from app.models.ui_chunks import ChatRequest, ErrorChunk, DoneChunk
+from app.utils.fallback_service import _is_retryable_error
 
 # Import ADK
 from google.adk.runners import Runner
 from google.genai.types import Content, Part
-
+import logging
+# Khởi tạo logger
+logger = logging.getLogger(__name__)
 router = APIRouter()
-
-# Khởi tạo Runner chuẩn của ADK
-runner = Runner(
-    app_name="Shopping_Research_Agent",  # THÊM THAM SỐ NÀY
-    agent=shopping_orchestrator,
-    session_service=session_service,
-    artifact_service=artifact_service
-)
-
 
 @router.post("/chat")
 async def stream_chat(
         payload: ChatRequest,
         current_user: Optional[UUID] = Depends(get_current_user_optional),
 ) -> EventSourceResponse:
+    # 🌟 THÊM LOG Ở ĐÂY 1: Kiểm tra xem Payload vào API có chính xác không
+    logger.info(f"📥 [API IN] Nhận request: message='{payload.message}', sessionId='{payload.sessionId}'")
+
     async def _event_generator():
-        trace_id = payload.sessionId or (str(current_user) if current_user else f"guest-{id(payload)}")
+        incoming_session_id = payload.sessionId
+        trace_id = None
+        is_new_session = False
+        current_session = None
 
+        # ==========================================
+        # 1. XÁC ĐỊNH USER ID TỪ SỚM
+        # ==========================================
+        effective_user_id = str(current_user) if current_user else None
+
+        if not effective_user_id and payload.hidden_events and isinstance(payload.hidden_events.payload, dict):
+            uid_str = payload.hidden_events.payload.get("userId") or payload.hidden_events.payload.get("user_id")
+            if uid_str:
+                effective_user_id = uid_str
+
+        final_user_id = effective_user_id or "guest"
+
+        # ==========================================
+        # 2. TÌM HOẶC TẠO SESSION (Bù đắp get_or_create_state cũ)
+        # ==========================================
+        # ==========================================
+        if incoming_session_id:
+            try:
+                # 🌟 THÊM LOG Ở ĐÂY 2: Bắt đầu tìm kiếm
+                logger.info(f"🔍 Đang truy vấn DB để lấy session: {incoming_session_id}")
+                current_session = await session_service.get_session(
+                    app_name="Shopping_Research_Agent",
+                    session_id=incoming_session_id,
+                    user_id=final_user_id
+                )
+
+                if current_session:
+                    logger.info("✅ Đã tìm thấy session cũ trong DB!")
+                    trace_id = incoming_session_id
+                else:
+                    logger.warning("⚠️ LẠ LÙNG: Database trả về None cho session này!")
+            except Exception as e:
+                # 🌟 THAY CHỮ "pass" BẰNG LOG LỖI ĐỂ TÓM GỌN BUG
+                logger.error(f"❌ DB CRASH khi lấy session {incoming_session_id}: {str(e)}", exc_info=True)
+
+
+        if not trace_id:
+            trace_id = str(uuid.uuid4())
+            is_new_session = True
+            logger.info(f"Creating new session with trace_id: {trace_id} for user: {current_user}")
+            # Chủ động bắt ADK tạo khung Session mới trong DB luôn
+
+            initial_state = {}
+            if effective_user_id:
+                initial_state["userId"] = effective_user_id
+
+            current_session = await session_service.create_session(
+                session_id=trace_id,
+                app_name="Shopping_Research_Agent",
+                user_id=final_user_id,
+                state=initial_state
+            )
+
+        # ==========================================
+        # 4. KÍCH HOẠT LUỒNG CHAT ADK VỚI FALLBACK MODEL
+        # ==========================================
         try:
-            # ADK xử lý multi-turn context và state persistence hoàn toàn tự động
-            async for event in runner.run_async(
-                    user_id=str(current_user) if current_user else "guest",
-                    session_id=trace_id,
-                    new_message=Content(parts=[Part(text=payload.message or "")])
-            ):
-                # Mapping ADK Events sang cấu trúc A2UI của hệ thống hiện tại để Frontend không bị gãy
-                if event.is_final_response():
-                    yield {"data": json.dumps({"type": "message", "content": event.content})}
+            if is_new_session:
+                yield {"data": json.dumps({"type": "a2ui", "a2ui": {"type": "a2ui_session_init", "data": {"sessionId": trace_id}}})}
 
-                elif event.is_progress():
-                    # Đẩy statusText và progressPercent về UI
-                    yield {"data": json.dumps({
-                        "type": "a2ui",
-                        "a2ui": {
-                            "type": "a2ui_processing_status",
-                            "data": {"statusText": event.status, "progressPercent": event.progress}
-                        }
-                    })}
+            async def _run_with_fallback():
+                """Chạy Runner với fallback qua MODELS_TO_TRY."""
+                nonlocal current_runner
+                last_error = None
 
-                # Việc hứng các custom chunks như form lựa chọn hay thẻ sản phẩm
-                # sẽ được bắt thông qua structured outputs hoặc ADK artifacts ở phần sau.
+                for model in MODELS_TO_TRY:
+                    try:
+                        if model != MODELS_TO_TRY[0]:
+                            logger.info(f"[Fallback] Orchestrator chuyển sang model '{model}'...")
+                            current_runner = Runner(
+                                app_name="Shopping_Research_Agent",
+                                agent=create_orchestrator_agent(model),
+                                session_service=session_service,
+                                artifact_service=artifact_service,
+                            )
 
-            yield {"data": DoneChunk().model_dump_json(exclude_none=True, by_alias=True)}
-            yield {"data": "[DONE]"}
+                        async for event in current_runner.run_async(
+                                user_id=final_user_id,
+                                session_id=trace_id,
+                                new_message=Content(parts=[Part(text=payload.message or "")])
+                        ):
+                            yield event
+                        return  # thành công -> thoát
+
+                    except Exception as e:
+                        last_error = e
+                        error_msg = str(e)
+                        logger.warning(f"[Fallback] Orchestrator model '{model}' thất bại: {error_msg}")
+
+                        if _is_retryable_error(e):
+                            logger.info(f"[Fallback] Lỗi retryable '{model}'. Chuyển sang model tiếp theo...")
+                            continue
+
+                        # Lỗi nghiêm trọng -> raise ngay
+                        raise e
+
+                raise RuntimeError(
+                    f"Tất cả {len(MODELS_TO_TRY)} model đều thất bại cho Orchestrator. Lỗi cuối: {last_error}"
+                )
+
+            current_runner = Runner(
+                app_name="Shopping_Research_Agent",
+                agent=shopping_orchestrator,
+                session_service=session_service,
+                artifact_service=artifact_service,
+            )
+
+            try:
+                # --- 4.1 BẮT TEXT VÀ THANH TIẾN TRÌNH ---
+                logger.info("[DEBUG] Starting to iterate runner events...")
+                async for event in _run_with_fallback():
+                    logger.info("[DEBUG] Received event from runner: type=%s, content=%s", type(event).__name__, str(event)[:200])
+                    if isinstance(event, dict):
+                        if "productId" in event or "product_id" in event:
+                            yield {"data": json.dumps({"type": "a2ui", "a2ui": {"type": "a2ui_single_product_received", "data": {"product": event}}})}
+                        else:
+                            yield {"data": json.dumps(event)}
+                        continue
+                    elif isinstance(event, str) and event.strip():
+                        yield {"data": json.dumps({"type": "message", "content": event.strip(), "sessionId": trace_id})}
+                        continue
+
+                    ai_text = ""
+                    if hasattr(event, "message") and event.message:
+                        if hasattr(event.message, "parts") and event.message.parts:
+                            for part in event.message.parts:
+                                if hasattr(part, "text") and isinstance(part.text, str):
+                                    ai_text += part.text + "\n"
+                    if not ai_text:
+                        if hasattr(event, "text") and isinstance(event.text, str):
+                            ai_text = event.text
+                        elif hasattr(event, "content") and isinstance(event.content, str):
+                            ai_text = event.content
+
+                    ai_text = ai_text.strip()
+                    if ai_text:
+                        yield {"data": json.dumps({"type": "message", "content": ai_text, "sessionId": trace_id})}
+
+                    tool_calls = []
+                    if hasattr(event, "actions") and getattr(event.actions, "tool_calls", None):
+                        tool_calls = event.actions.tool_calls
+                    for tc in tool_calls:
+                        tool_name = tc.get("name", "") if isinstance(tc, dict) else getattr(tc, "name", "")
+                        if tool_name == "analyze_and_categorize_request":
+                            yield {"data": json.dumps({"type": "a2ui", "a2ui": {"type": "a2ui_processing_status", "data": {"statusText": "🔍 Đang phân tích yêu cầu...", "progressPercent": 15}}})}
+                        elif tool_name == "search_and_rank_products":
+                            yield {"data": json.dumps({"type": "a2ui", "a2ui": {"type": "a2ui_processing_status", "data": {"statusText": "🛒 Đang quét kho hàng...", "progressPercent": 60}}})}
+                        elif tool_name == "category_drilldown_handler":
+                            yield {"data": json.dumps({"type": "a2ui", "a2ui": {"type": "a2ui_processing_status", "data": {"statusText": "📂 Đang phân loại danh mục...", "progressPercent": 30}}})}
+                        elif tool_name == "questionnaire_handler":
+                            yield {"data": json.dumps({"type": "a2ui", "a2ui": {"type": "a2ui_processing_status", "data": {"statusText": "📝 Đang xử lý câu trả lời...", "progressPercent": 45}}})}
+
+                logger.info("[DEBUG] Runner event loop finished. Fetching updated session from DB...")
+                # --- 4.2 KỸ THUẬT "ĐI CỬA SAU": LỤC LẠI DATABASE TÌM NÚT BẤM ---
+                # Ngay khi ADK chạy xong, toàn bộ kết quả của Tool đã được lưu an toàn xuống DB
+                updated_session = await session_service.get_session(
+                    app_name="Shopping_Research_Agent",
+                    user_id=final_user_id,
+                    session_id=trace_id
+                )
+                logger.info("[DEBUG] get_session returned: %s", type(updated_session).__name__ if updated_session else "None")
+
+                if updated_session and hasattr(updated_session, "events"):
+                    def find_ui_chunks(obj):
+                        chunks = []
+                        if isinstance(obj, dict):
+                            # Bắt các loại Form UI từ mọi Tool của bạn
+                            if "next_question" in obj and isinstance(obj["next_question"], dict):
+                                chunks.append({"type": "a2ui_questionnaire", "data": obj["next_question"]})
+                            if "first_attribute" in obj and isinstance(obj["first_attribute"], dict):
+                                chunks.append({"type": "a2ui_questionnaire", "data": obj["first_attribute"]})
+                            if "next_attribute" in obj and isinstance(obj["next_attribute"], dict):
+                                chunks.append({"type": "a2ui_questionnaire", "data": obj["next_attribute"]})
+                            if "child_options" in obj and isinstance(obj["child_options"], list):
+                                chunks.append({"type": "a2ui_questionnaire", "data": {"id": "cat_root", "name": "Chi tiết hơn, bạn muốn tìm loại nào?", "options": obj["child_options"]}})
+
+                            for v in obj.values():
+                                chunks.extend(find_ui_chunks(v))
+                        elif isinstance(obj, list):
+                            for item in obj:
+                                chunks.extend(find_ui_chunks(item))
+                        return chunks
+
+                    # Quét ngược 5 sự kiện gần nhất trong Database để tìm cái Form mới nhất
+                    ui_found = []
+                    for ev in list(reversed(updated_session.events))[:5]:
+                        if hasattr(ev, "model_dump"):
+                            try:
+                                ev_dict = ev.model_dump(exclude_none=True)
+                                ui_found.extend(find_ui_chunks(ev_dict))
+                            except Exception:
+                                pass
+
+                    # Loại bỏ trùng lặp và gửi thẳng về cho Frontend
+                    seen_ids = set()
+                    for chunk in ui_found:
+                        chunk_id = chunk["data"].get("id", str(chunk["data"]))
+                        if chunk_id not in seen_ids:
+                            seen_ids.add(chunk_id)
+                            yield {"data": json.dumps({"type": "a2ui", "a2ui": chunk})}
+
+                yield {"data": DoneChunk().model_dump_json(exclude_none=True, by_alias=True)}
+                yield {"data": "[DONE]"}
+                logger.info("[DEBUG] Event generator completed successfully for session %s", trace_id)
+
+            except asyncio.TimeoutError:
+                yield {"data": json.dumps({"type": "error", "content": "Timeout sau 30s"})}
 
         except Exception as exc:
             import traceback
@@ -84,7 +267,11 @@ async def get_chat_history(
     Endpoint cho FE gọi khi load lại trang để vẽ lại lịch sử:
     Chỉ bao gồm câu hỏi gốc và báo cáo Final Summary.
     """
-    session = await session_service.get_session(session_id)
+    session = await session_service.get_session(
+        app_name="Shopping_Research_Agent",
+        session_id=session_id,
+        user_id=current_user
+    )
 
     history = []
     if session and session.turns:
