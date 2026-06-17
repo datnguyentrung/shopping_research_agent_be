@@ -114,10 +114,17 @@ async def stream_chat(
                                 artifact_service=artifact_service,
                             )
 
+                        # Nếu message rỗng nhưng có hidden_events → nhét dữ liệu vào
+                        # để model ADK biết user vừa bấm/chọn gì
+                        user_text = payload.message or ""
+                        if not user_text.strip() and payload.hidden_events:
+                            he = payload.hidden_events
+                            user_text = f"[Hành động người dùng] action={he.action}, data={he.payload}"
+
                         async for event in current_runner.run_async(
                                 user_id=final_user_id,
                                 session_id=trace_id,
-                                new_message=Content(parts=[Part(text=payload.message or "")])
+                                new_message=Content(parts=[Part(text=user_text)])
                         ):
                             yield event
                         return  # thành công -> thoát

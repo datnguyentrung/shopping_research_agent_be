@@ -1,3 +1,4 @@
+from google.adk.agents.callback_context import CallbackContext
 from google.adk.tools import FunctionTool
 from app.tools.gg_translate_tool import get_bilingual_and_correct
 from app.tools.query_category_classifier_tool import classify_keyword_topk
@@ -8,7 +9,7 @@ from app.core.shopping_flow.phase_utils import get_child_categories, search_and_
 # TOOL 1: Dành cho việc phân loại & tra cứu danh mục
 # ==========================================
 @FunctionTool
-async def analyze_and_categorize_request(user_message: str):
+async def analyze_and_categorize_request(user_message: str, context: CallbackContext = None):
     """
     Công cụ để dịch từ khóa, phân loại danh mục sản phẩm và tra cứu danh mục con.
     """
@@ -21,7 +22,11 @@ async def analyze_and_categorize_request(user_message: str):
     if not top_cat or top_cat.get('score', 0) < 0.5:
         return {"status": "unclear", "vi_keyword": vi_keyword, "message": "Cần mở danh mục Thời trang chung"}
 
-    options, _, _ = get_child_categories(top_cat["category_id"], trace_id="adk_trace")
+    options, cat_mapping, _ = get_child_categories(top_cat["category_id"], trace_id="adk_trace")
+
+    if context and getattr(context, "state", None) is not None:
+        context.state["category_map"] = cat_mapping
+        context.state["current_category_id"] = top_cat["category_id"]
 
     return {
         "status": "success",
@@ -49,10 +54,15 @@ async def search_and_rank_products(keyword: str, user_message: str):
         trace_id="adk_search"
     )
 
-    # ADK cho phép Tool trả về một Async Iterator (stream) cực kỳ mượt
-    async def product_generator():
-        async for product in ranked_stream:
-            # Chỉ trả về data thuần, ADK Runner sẽ tự bắt stream này và báo cho UI
-            yield product.model_dump(by_alias=True)
+    # ADK DatabaseSessionService không serialize được async_generator
+    # → Consume hết stream và trả về list
+    products = []
+    async for product in ranked_stream:
+        p_dict = product.model_dump(by_alias=True) if hasattr(product, "model_dump") else product
+        products.append(p_dict)
 
-    return product_generator()
+    return {
+        "status": "success",
+        "total_found": len(products),
+        "products": products
+    }

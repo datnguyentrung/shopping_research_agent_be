@@ -36,6 +36,12 @@ def _get_user_message_from_session(state: ShoppingState) -> str:
     return (state.get("original_keyword") or "").strip()
 
 
+def _sync_state_to_context(session_data: dict, context: CallbackContext):
+    """Đẩy toàn bộ thay đổi từ local dict vào context.state (delta-aware)."""
+    if context and getattr(context, "state", None) is not None:
+        context.state.update(session_data)
+
+
 @FunctionTool
 async def category_drilldown_handler(
         action: str,
@@ -48,20 +54,17 @@ async def category_drilldown_handler(
 
     Args:
         action: Hành động từ giao diện, thường là 'SUBMIT_SURVEY' khi người dùng chọn một danh mục cụ thể.
-        data: Tên hoặc thông tin của danh mục vừa được click/chọn.
+        data: Tên hoặc thông tin của danh mục vừa được click/chosen.
     """
     print("🔥 [DEBUG] category_drilldown_handler được gọi!", action, data)
 
-    # Lấy session object từ context của ADK
+    # ADK chuẩn: dùng context.state (delta-aware) để đọc/ghi state
+    session_data = {}
+    if context and getattr(context, "state", None) is not None:
+        session_data = context.state.to_dict()
+
     session_obj = getattr(context, "session", None)
-
-    # Rút trích session_id an toàn
-    session_id = getattr(context, "session_id", getattr(session_obj, "id", "unknown"))
-
-    # Rút trích state (bộ nhớ) an toàn từ session.state
-    session_data = getattr(session_obj, "state", {}) if session_obj else getattr(context, "state", {})
-    if session_data is None:
-        session_data = {}
+    session_id = getattr(session_obj, "id", "unknown") if session_obj else "unknown"
 
     if action != "SUBMIT_SURVEY":
         return {"status": "ignored", "message": "Hành động không được hỗ trợ trong luồng này."}
@@ -101,6 +104,8 @@ async def category_drilldown_handler(
                 "name": "Chi tiết hơn một chút nhé, bạn muốn tìm loại nào?",
                 "options": options,
             }
+
+            _sync_state_to_context(session_data, context)
             return {
                 "status": "continue_drilldown",
                 "next_question": next_question,
@@ -116,6 +121,7 @@ async def category_drilldown_handler(
             session_data["attributes"] = attributes
             session_data["current_attribute_id"] = first_attr["id"]
 
+            _sync_state_to_context(session_data, context)
             return {
                 "status": "trigger_questionnaire",
                 "first_attribute": first_attr,
@@ -144,6 +150,7 @@ async def category_drilldown_handler(
 
         session_data["pending_products"] = pending_products
 
+        _sync_state_to_context(session_data, context)
         if not pending_products:
             return {"status": "no_products_found", "message": "Không tìm thấy sản phẩm nào trong danh mục này."}
 

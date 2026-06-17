@@ -15,6 +15,12 @@ from app.services.style_scoring_service import StyleScoringService
 logger = logging.getLogger(__name__)
 
 
+def _sync_state(session_data: dict, context: CallbackContext):
+    """Đẩy thay đổi từ local dict vào context.state (delta-aware)."""
+    if context and getattr(context, "state", None) is not None:
+        context.state.update(session_data)
+
+
 def _get_user_message_from_state(state: ShoppingState) -> str:
     """
     Lấy user_message có ngữ cảnh đầy đủ hoàn toàn từ State.
@@ -40,16 +46,12 @@ async def questionnaire_handler(
             data: Dữ liệu tùy chọn mà người dùng đã chọn (Ví dụ: mảng các option hoặc text giá trị).
         """
 
-    # Lấy session object từ context của ADK
+    # ADK chuẩn: dùng context.state (delta-aware) để đọc/ghi state
+    session_data = {}
+    if context and getattr(context, "state", None) is not None:
+        session_data = context.state.to_dict()
     session_obj = getattr(context, "session", None)
-
-    # Rút trích session_id an toàn
-    session_id = getattr(context, "session_id", getattr(session_obj, "id", "unknown"))
-
-    # Rút trích state (bộ nhớ) an toàn từ session.state
-    session_data = getattr(session_obj, "state", {}) if session_obj else getattr(context, "state", {})
-    if session_data is None:
-        session_data = {}
+    session_id = getattr(session_obj, "id", "unknown") if session_obj else "unknown"
 
     # Đảm bảo khởi tạo các cấu trúc dữ liệu cơ bản trong session
     if "answers" not in session_data: session_data["answers"] = []
@@ -86,6 +88,7 @@ async def questionnaire_handler(
             session_data["current_attribute_id"] = next_attr["id"]
             session_data["attributes"] = attributes
 
+            if context: _sync_state(session_data, context)
             return {
                 "status": "continue_survey",
                 "next_attribute": next_attr,
@@ -115,6 +118,7 @@ async def questionnaire_handler(
 
         session_data["pending_products"] = pending_products
 
+        if context: _sync_state(session_data, context)
         if not pending_products:
             return {
                 "status": "no_products_found",

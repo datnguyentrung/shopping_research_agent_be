@@ -24,6 +24,12 @@ _CONTEXT_SIGNALS = {
 }
 
 
+def _sync_state(session_data: dict, context: CallbackContext):
+    """Đẩy thay đổi từ local dict vào context.state (delta-aware)."""
+    if context and getattr(context, "state", None) is not None:
+        context.state.update(session_data)
+
+
 def _keywords_change_context(preferred_keywords: list[str], state: ShoppingState) -> bool:
     """
     Kiểm tra xem preferred_keywords có thay đổi ngữ cảnh tìm kiếm không.
@@ -71,16 +77,12 @@ async def handle_product_swipe_action(
         reason: Lý do từ chối nếu decision là 'dislike' (Ví dụ: 'Giá quá cao', 'Thương hiệu', hoặc lý do tự do).
     """
     # 1. Lấy dữ liệu Session hiện tại từ ADK CallbackContext
-    # Lấy session object từ context của ADK
+    # ADK chuẩn: dùng context.state (delta-aware) để đọc/ghi state
+    session_data = {}
+    if context and getattr(context, "state", None) is not None:
+        session_data = context.state.to_dict()
     session_obj = getattr(context, "session", None)
-
-    # Rút trích session_id an toàn
-    session_id = getattr(context, "session_id", getattr(session_obj, "id", "unknown"))
-
-    # Rút trích state (bộ nhớ) an toàn từ session.state
-    session_data = getattr(session_obj, "state", {}) if session_obj else getattr(context, "state", {})
-    if session_data is None:
-        session_data = {}
+    session_id = getattr(session_obj, "id", "unknown") if session_obj else "unknown"
 
     user_id = session_data.get("user_id")
     product_name = target_product.get("name", "")
@@ -105,6 +107,7 @@ async def handle_product_swipe_action(
                     GraphTrackingService.log_swipe_action(user_id=user_id, product_name=product_name, action="like")
                 asyncio.create_task(asyncio.to_thread(_run_like_scoring))
 
+            if context: _sync_state(session_data, context)
             return {
                 "status": "success",
                 "message": "Đã thêm sản phẩm vào danh sách yêu thích.",
@@ -167,6 +170,7 @@ async def handle_product_swipe_action(
                     session_data["vi_keyword"] = new_keyword
 
                     # Trả tín hiệu về cho Orchestrator biết cần chạy lại flow tìm kiếm lớn
+                    if context: _sync_state(session_data, context)
                     return {
                         "status": "success",
                         "action_taken": "dislike_and_trigger_research",
@@ -174,6 +178,7 @@ async def handle_product_swipe_action(
                         "message": f"Lý do đổi ngữ cảnh. Cần tìm kiếm lại với từ khóa mới: {new_keyword}"
                     }
 
+            if context: _sync_state(session_data, context)
             return {
                 "status": "success",
                 "action_taken": "dislike_filtered",
