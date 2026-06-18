@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from typing import Iterable, Optional
 
-from sqlalchemy.orm import Session
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Attribute
 from app.models.attribute import Attribute
 from .base import BaseRepository
 
@@ -12,17 +12,19 @@ from .base import BaseRepository
 class AttributeRepository(BaseRepository[Attribute]):
     """Repository for Attribute models."""
 
-    def __init__(self, db: Session):
+    def __init__(self, db: AsyncSession):
         super().__init__(db, Attribute)
 
-    def get_by_name(self, name: str) -> Optional[Attribute]:
-        return self.db.query(Attribute).filter(Attribute.name == name).first()
+    async def get_by_name(self, name: str) -> Optional[Attribute]:
+        stmt = select(Attribute).where(Attribute.name == name)
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
 
-    def list(self, *, skip: int = 0, limit: int = 100) -> list[type[Attribute]]:
-        query = self.db.query(Attribute)
+    async def list(self, *, skip: int = 0, limit: int = 100) -> list[Attribute]:
+        stmt = select(Attribute)
         if skip:
-            query = query.offset(skip)
+            stmt = stmt.offset(skip)
         if limit:
-            query = query.limit(limit)
-        return query.all()
-
+            stmt = stmt.limit(limit)
+        result = await self.db.execute(stmt)
+        return list(result.scalars().all())

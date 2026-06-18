@@ -1,12 +1,11 @@
 import traceback
-import asyncio  # [NEW] Import asyncio để chạy task ngầm
+import asyncio
 from typing import Optional, Any
 
 from google.adk.agents.callback_context import CallbackContext
 from google.adk.tools import FunctionTool
 
-# [NEW] Import DB Session và Service chấm điểm
-from app.core.database import SessionLocal
+from app.core.database import AsyncSessionLocal
 from app.services.graph.graph_tracking_service import GraphTrackingService
 from app.services.style_scoring_service import StyleScoringService
 
@@ -65,7 +64,7 @@ async def handle_product_swipe_action(
     decision: str,
     target_product: dict,
     reason: Optional[str] = None,
-    context: CallbackContext = None  # Nhận context để đọc/ghi session_data
+    context: CallbackContext = None
 ) -> dict[str, Any]:
     """
     Xử lý phản hồi (Like/Dislike/Swipe) của người dùng đối với một sản phẩm cụ thể.
@@ -77,7 +76,6 @@ async def handle_product_swipe_action(
         reason: Lý do từ chối nếu decision là 'dislike' (Ví dụ: 'Giá quá cao', 'Thương hiệu', hoặc lý do tự do).
     """
     # 1. Lấy dữ liệu Session hiện tại từ ADK CallbackContext
-    # ADK chuẩn: dùng context.state (delta-aware) để đọc/ghi state
     session_data = {}
     if context and getattr(context, "state", None) is not None:
         session_data = context.state.to_dict()
@@ -99,13 +97,13 @@ async def handle_product_swipe_action(
             session_data["whitelist"].append(target_product)
 
             if user_id and product_name:
-                def _run_like_scoring():
-                    with SessionLocal() as db:
-                        StyleScoringService.update_user_style_score(
+                async def _run_like_scoring():
+                    async with AsyncSessionLocal() as db:
+                        await StyleScoringService.update_user_style_score(
                             db=db, user_id=user_id, selected_options=[product_name], weight=1.0
                         )
                     GraphTrackingService.log_swipe_action(user_id=user_id, product_name=product_name, action="like")
-                asyncio.create_task(asyncio.to_thread(_run_like_scoring))
+                asyncio.create_task(_run_like_scoring())
 
             if context: _sync_state(session_data, context)
             return {
@@ -120,13 +118,13 @@ async def handle_product_swipe_action(
             session_data["blacklist"].append(target_product)
 
             if user_id and product_name and reason:
-                def _run_dislike_scoring():
-                    with SessionLocal() as db:
-                        StyleScoringService.update_user_style_score(
+                async def _run_dislike_scoring():
+                    async with AsyncSessionLocal() as db:
+                        await StyleScoringService.update_user_style_score(
                             db=db, user_id=user_id, selected_options=[product_name], weight=-1.0
                         )
                     GraphTrackingService.log_swipe_action(user_id=user_id, product_name=product_name, action="dislike", reason=reason)
-                asyncio.create_task(asyncio.to_thread(_run_dislike_scoring))
+                asyncio.create_task(_run_dislike_scoring())
 
             filtered_products = []
             pending_products = session_data.get("pending_products", [])

@@ -6,7 +6,7 @@ import re
 from typing import Optional, AsyncGenerator
 from uuid import UUID
 
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.ui_chunks import A2UIChunk
 from app.repositories.user_style_repository import UserStyleRepository
@@ -216,7 +216,7 @@ async def _fetch_ranked_products_stream(
 # PUBLIC API
 # ─────────────────────────────────────────────
 async def get_personalized_outfit_recommendations_stream(
-        db: Session,
+        db: AsyncSession,
         user_id: UUID,
         user_image_path: str,
         product_image_url: Optional[str] = None,
@@ -237,7 +237,7 @@ async def get_personalized_outfit_recommendations_stream(
 
     # ── STEP 1: Lấy Top Styles & Gọi GraphRAG theo sản phẩm mục tiêu ──
     repo = UserStyleRepository(db)
-    top_styles = repo.get_top_3_style_by_user_id(user_id)
+    top_styles = await repo.get_top_3_style_by_user_id(user_id)
     style_names = [s.style_id for s in top_styles]
 
     # [CẢI TIẾN]: Truyền thêm product_name vào Graph để lấy đúng luật phối cho sản phẩm này

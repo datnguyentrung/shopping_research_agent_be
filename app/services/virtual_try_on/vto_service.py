@@ -10,7 +10,7 @@ from openai import OpenAI
 from app.entities.virtual_try_on import VirtualTryOnStatus
 from app.repositories.virtual_try_on_repository import VirtualTryOnRepository
 from app.services import redis_service
-from app.core.database import SessionLocal
+from app.core.database import AsyncSessionLocal
 from app.services.supabase_storage_service import upload_base64_to_supabase
 from app.services.virtual_try_on.vto_ws_manager import vto_ws_manager
 from app.core.config import settings
@@ -130,9 +130,9 @@ async def run_vto_background_task(
         # ==========================================
         # ĐỒNG BỘ KẾT QUẢ RA DATABASE & WS
         # ==========================================
-        with SessionLocal() as db:
+        async with AsyncSessionLocal() as db:
             repo = VirtualTryOnRepository(db)
-            repo.update_status(
+            await repo.update_status(
                 try_on_id=try_on_id,
                 status=VirtualTryOnStatus.COMPLETED,
                 image_url=public_image_url,
@@ -155,9 +155,9 @@ async def run_vto_background_task(
         logger.error(f"[❌ THẤT BẠI DIỆN RỘNG] Request {request_id} lỗi hoàn toàn: {error_msg}")
 
         try:
-            with SessionLocal() as db:
+            async with AsyncSessionLocal() as db:
                 repo = VirtualTryOnRepository(db)
-                repo.update_status(try_on_id=try_on_id, status=VirtualTryOnStatus.REJECTED, error=error_msg)
+                await repo.update_status(try_on_id=try_on_id, status=VirtualTryOnStatus.REJECTED, error=error_msg)
         except Exception as db_err:
             logger.error(f"[❌ LỖI DB] Cập nhật thất bại: {db_err}")
 

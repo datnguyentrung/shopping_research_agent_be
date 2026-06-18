@@ -1,7 +1,7 @@
 import logging
 import traceback
 from app.core.neo4j_client import Neo4jClient
-from app.core.database import SessionLocal
+from app.core.database import AsyncSessionLocal
 from app.repositories.user_style_repository import UserStyleRepository
 
 logger = logging.getLogger(__name__)
@@ -19,7 +19,7 @@ def _get_neo4j_session():
 class GraphAnalyticsService:
 
     @staticmethod
-    def run_collaborative_filtering_job():
+    async def run_collaborative_filtering_job():
         """
             [BATCH JOB] Thuật toán đồ thị chạy ngầm.
             Tìm kiếm các quy luật ngầm dựa trên mối quan hệ đám đông:
@@ -71,14 +71,14 @@ class GraphAnalyticsService:
 
                 # Nạp ngược dữ liệu đã chiết xuất vào PostgreSQL bằng Bulk Upsert
                 if updates_map:
-                    with SessionLocal() as db:
+                    async with AsyncSessionLocal() as db:
                         repo = UserStyleRepository(db)
                         for user_str_id, styles_score in updates_map.items():
                             from uuid import UUID
                             user_uuid = UUID(user_str_id)
 
                             # Cập nhật đè dữ liệu, làm giàu profile mà không block API ban ngày
-                            repo.bulk_upsert_scores(
+                            await repo.bulk_upsert_scores(
                                 user_id=user_uuid,
                                 styles_to_update=styles_score,
                                 decay_factor=0.9 # Định nghĩa sự "lãng quên" tại đây

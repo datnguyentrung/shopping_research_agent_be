@@ -1,8 +1,8 @@
 from typing import Optional, List
 from uuid import UUID
-from sqlalchemy.orm import Session
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.entities import VirtualTryOn
 from app.entities.virtual_try_on import VirtualTryOn, VirtualTryOnStatus
 from app.repositories.base import BaseRepository, ModelType
 
@@ -10,10 +10,10 @@ from app.repositories.base import BaseRepository, ModelType
 class VirtualTryOnRepository(BaseRepository[VirtualTryOn]):
     """Repository quản lý các bản ghi Virtual Try-On."""
 
-    def __init__(self, db: Session):
+    def __init__(self, db: AsyncSession):
         super().__init__(db, VirtualTryOn)
 
-    def create_try_on(
+    async def create_try_on(
             self,
             user_id: UUID,  # Ép kiểu UUID cho chuẩn
             product_path: str,
@@ -39,15 +39,15 @@ class VirtualTryOnRepository(BaseRepository[VirtualTryOn]):
 
         # Thêm vào session và lưu xuống database
         self.db.add(db_obj)
-        self.db.commit()
+        await self.db.commit()
 
         # Refresh để lấy lại ID và các trường auto-generated (như created_at)
-        self.db.refresh(db_obj)
+        await self.db.refresh(db_obj)
 
         return db_obj
 
     # Thêm hàm update trạng thái để dùng ở Service
-    def update_status(
+    async def update_status(
             self,
             try_on_id: UUID,
             status: VirtualTryOnStatus,
@@ -55,7 +55,7 @@ class VirtualTryOnRepository(BaseRepository[VirtualTryOn]):
             image_url: Optional[str] = None,
             error: Optional[str] = None
     ) -> Optional[ModelType]:
-        db_obj = self.get(try_on_id)
+        db_obj = await self.get(try_on_id)
         if db_obj:
             db_obj.status = status
             if image_url:
@@ -66,12 +66,14 @@ class VirtualTryOnRepository(BaseRepository[VirtualTryOn]):
 
             if error:
                 db_obj.error = error
-            self.db.commit()
-            self.db.refresh(db_obj)
+            await self.db.commit()
+            await self.db.refresh(db_obj)
         return db_obj
 
-    def get_by_user_id(
+    async def get_by_user_id(
             self,
             user_id: UUID,
-    ) -> list[type[VirtualTryOn]]:  # Bỏ chữ 'type' đi
-        return self.db.query(self.model).filter(self.model.user_id == user_id).all()
+    ) -> list[VirtualTryOn]:
+        stmt = select(self.model).where(self.model.user_id == user_id)
+        result = await self.db.execute(stmt)
+        return list(result.scalars().all())

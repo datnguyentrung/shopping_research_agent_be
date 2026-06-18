@@ -4,15 +4,16 @@ Hỗ trợ cả user đã đăng nhập và guest (chưa có token).
 """
 
 import logging
-from typing import Optional, Any, Generator
+from typing import Optional, AsyncGenerator
 from uuid import UUID
 
 import jwt  # Sử dụng PyJWT công thức chuẩn
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 
+from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
-from app.core.database import SessionLocal
+from app.core.database import AsyncSessionLocal
 
 logger = logging.getLogger(__name__)
 
@@ -109,12 +110,9 @@ def get_current_user_optional(
         )
 
 
-def get_db_session() -> Generator[Any, Any, None]:
+async def get_db_session() -> AsyncGenerator[AsyncSession, None]:
     """
-    FastAPI Dependency: cung cấp SQLAlchemy Session.
+    FastAPI Dependency: cung cấp SQLAlchemy AsyncSession.
     """
-    db = SessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
+    async with AsyncSessionLocal() as session:
+        yield session

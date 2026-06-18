@@ -8,7 +8,7 @@ from google.adk.tools import FunctionTool
 
 from app.core.shopping_flow.phase_utils import search_and_prepare_stream, build_search_keyword_from_answers
 from app.memory.adk_state import ShoppingState
-from app.core.database import SessionLocal
+from app.core.database import AsyncSessionLocal
 from app.services.graph.graph_tracking_service import GraphTrackingService
 from app.services.style_scoring_service import StyleScoringService
 
@@ -76,16 +76,16 @@ async def questionnaire_handler(
                 for ans in data:
                     all_options.extend(ans.get("selected_options", []))
                 if all_options:
-                    def _run_scoring_sync():
-                        with SessionLocal() as db:
-                            StyleScoringService.update_user_style_score(
+                    async def _run_scoring_async():
+                        async with AsyncSessionLocal() as db:
+                            await StyleScoringService.update_user_style_score(
                                 db=db, user_id=user_id,
                                 selected_options=all_options,
                                 weight=3.0
                             )
                         GraphTrackingService.log_questionnaire_action(user_id, all_options)
 
-                    asyncio.create_task(asyncio.to_thread(_run_scoring_sync))
+                    asyncio.create_task(_run_scoring_async())
 
             # Bỏ qua bước "còn attribute nào không" — đi thẳng vào search
             final_search_keyword, min_price_filter, max_price_filter = build_search_keyword_from_answers(session_data)
@@ -114,7 +114,7 @@ async def questionnaire_handler(
                 "status": "survey_completed_and_searched",
                 "total_found": len(pending_products),
                 "search_keyword": final_search_keyword,
-                "message": "Đã nhận toàn bộ câu trả lời, tìm kiếm và re-rank xong."
+                "message": "Đã nhận toàn bộ câu trả lời. Hệ thống đã NGẦM TÌM KIẾM và re-rank xong. TUYỆT ĐỐI KHÔNG gọi tool search_and_rank_products nữa, hãy trả lời thẳng cho khách hàng."
             }
 
         # ==========================================
@@ -130,15 +130,15 @@ async def questionnaire_handler(
             # Chạy ngầm việc tính điểm phong cách (weight=3.0 cho khảo sát)
             if user_id:
                 logger.info(f"User {user_id} submitted survey for attribute {current_attr_id}. Starting background scoring.")
-                def _run_scoring_sync():
-                    with SessionLocal() as db:
-                        StyleScoringService.update_user_style_score(
+                async def _run_scoring_async():
+                    async with AsyncSessionLocal() as db:
+                        await StyleScoringService.update_user_style_score(
                             db=db, user_id=user_id,
                             selected_options=data,
                             weight=3.0
                         )
                     GraphTrackingService.log_questionnaire_action(user_id, data)
-                asyncio.create_task(asyncio.to_thread(_run_scoring_sync))
+                asyncio.create_task(_run_scoring_async())
 
         # 2. KIỂM TRA XEM CÒN CÂU HỎI THUỘC TÍNH NÀO KHÔNG
         attributes = session_data.get("attributes", [])
@@ -189,7 +189,7 @@ async def questionnaire_handler(
             "status": "survey_completed_and_searched",
             "total_found": len(pending_products),
             "search_keyword": final_search_keyword,
-            "message": "Hoàn tất khảo sát."
+            "message": "Hoàn tất khảo sát. Hệ thống đã NGẦM TÌM KIẾM và re-rank xong. TUYỆT ĐỐI KHÔNG gọi tool search_and_rank_products nữa, hãy trả lời thẳng cho khách hàng."
         }
 
     except Exception as exc:

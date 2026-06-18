@@ -49,11 +49,10 @@ async def category_drilldown_handler(
         context: CallbackContext = None
 ) -> dict[str, Any]:
     """
-    Xử lý việc phân cấp và đào sâu danh mục sản phẩm (Drilldown) dựa trên tương tác của người dùng.
-    Gọi công cụ này khi cần thu hẹp phạm vi ngành hàng từ danh mục cha xuống danh mục con chi tiết hơn.
+    Xử lý việc phân cấp và đào sâu danh mục sản phẩm (Drilldown).
 
     Args:
-        action: Hành động từ giao diện, thường là 'SUBMIT_SURVEY' khi người dùng chọn một danh mục cụ thể.
+        action: BẮT BUỘC LÀ 'SUBMIT_CATEGORY' khi người dùng chọn một danh mục cụ thể.
         data: Tên hoặc thông tin của danh mục vừa được click/chosen.
     """
     print("🔥 [DEBUG] category_drilldown_handler được gọi!", action, data)
@@ -66,7 +65,7 @@ async def category_drilldown_handler(
     session_obj = getattr(context, "session", None)
     session_id = getattr(session_obj, "id", "unknown") if session_obj else "unknown"
 
-    if action != "SUBMIT_SURVEY":
+    if action != "SUBMIT_CATEGORY":
         return {"status": "ignored", "message": "Hành động không được hỗ trợ trong luồng này."}
 
     # Bóc tách tên danh mục được chọn
@@ -91,7 +90,7 @@ async def category_drilldown_handler(
 
     try:
         # Lấy các danh mục con trong DB
-        options, updated_cat_map, children = get_child_categories(selected_cat_id, session_id)
+        options, updated_cat_map, children = await get_child_categories(selected_cat_id, session_id)
 
         # TRƯỜNG HỢP 1: CÒN DANH MỤC CON -> TIẾP TỤC ĐÀO SÂU
         if children:
@@ -114,7 +113,7 @@ async def category_drilldown_handler(
 
         # TRƯỜNG HỢP 2: ĐÃ TỚI CẤP CUỐI (LEAF CATEGORY) -> DỰNG BỘ CÂU HỎI THUỘC TÍNH (ATTRIBUTES)
         session_data["leaf_category_name"] = selected_name
-        attributes = build_attribute_questions(selected_cat_id, session_id)
+        attributes = await build_attribute_questions(selected_cat_id, session_id)
 
         if attributes:
             # KHÔNG pop(0) nữa — trả nguyên cụm để FE tự render tuần tự
@@ -124,9 +123,9 @@ async def category_drilldown_handler(
 
             _sync_state_to_context(session_data, context)
             return {
-                "status": "trigger_questionnaire",              # status mới, khác "trigger_questionnaire"
-                "first_attribute": attributes,                  # TRẢ HẾT, FE tự lặp
-                "total_attributes": len(attributes) + 1,
+                "status": "trigger_questionnaire_batch",              # status mới, khác "trigger_questionnaire"
+                "all_attributes": attributes,                  # TRẢ HẾT, FE tự lặp
+                "total_attributes": len(attributes),
                 "message": "Đã chạm lá danh mục. Trả toàn bộ bộ câu hỏi thuộc tính cho FE."
             }
 
@@ -158,7 +157,7 @@ async def category_drilldown_handler(
         return {
             "status": "drilldown_completed_and_searched",
             "total_found": len(pending_products),
-            "message": "Hoàn tất chọn danh mục và nạp sản phẩm ứng viên thành công."
+            "message": "Hoàn tất chọn danh mục và nạp sản phẩm ứng viên thành công. TUYỆT ĐỐI KHÔNG gọi tool search_and_rank_products nữa."
         }
 
     except Exception as exc:

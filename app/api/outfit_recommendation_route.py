@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Form, Depends
 from sse_starlette import EventSourceResponse
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import get_db_session, get_current_user_optional
 from app.models.ui_chunks import A2UIChunk, MessageChunk, DoneChunk, ErrorChunk
@@ -24,7 +24,7 @@ async def recommend_outfit(
     person_image_url: Optional[str] = Form(None),
     product_image_url: Optional[str] = Form(None),
     product_name: Optional[str] = Form(None),
-    db: Session = Depends(get_db_session),
+    db: AsyncSession = Depends(get_db_session),
     current_user: Optional[UUID] = Depends(get_current_user_optional),
 ) -> EventSourceResponse:
     """

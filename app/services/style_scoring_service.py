@@ -2,7 +2,7 @@ import re
 from typing import List
 from uuid import UUID
 
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import STYLE_KEYWORD_MAPPING
 from app.repositories.user_style_repository import UserStyleRepository
@@ -16,7 +16,7 @@ _STYLE_PATTERNS = {
 
 class StyleScoringService:
     @staticmethod
-    def update_user_style_score(db: Session, user_id: UUID, selected_options: List[str], weight: float = 1.0):
+    async def update_user_style_score(db: AsyncSession, user_id: UUID, selected_options: List[str], weight: float = 1.0):
         """
         Nghiệm vụ: Tính toán điểm style_core cho user dựa trên các options họ chọn.
         Dùng word-boundary matching (\b) thay vì substring để tránh false positive.
@@ -39,4 +39,4 @@ class StyleScoringService:
         # 2. Đẩy xuống Repository để tương tác DB
         if styles_to_update:
             repo = UserStyleRepository(db)
-            repo.bulk_upsert_scores(user_id=user_id, styles_to_update=styles_to_update)
+            await repo.bulk_upsert_scores(user_id=user_id, styles_to_update=styles_to_update)

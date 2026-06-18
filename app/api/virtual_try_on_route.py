@@ -5,8 +5,7 @@ import uuid
 from typing import List
 
 from fastapi import APIRouter, Form, UploadFile, File, BackgroundTasks, Depends, HTTPException
-from sqlalchemy.orm import Session
-from sqlalchemy.sql.functions import current_user
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import get_db_session
 from app.entities.virtual_try_on import VirtualTryOnStatus
@@ -31,7 +30,7 @@ async def fire_vto_request(
         product_url: str = Form(...),   # Link đến sản phẩm
         product_name: str = Form(...),  # Tên sản phẩm
         product_price: float | None = Form(None), # Giá sản phẩm
-        db: Session = Depends(get_db_session),
+        db: AsyncSession = Depends(get_db_session),
         current_user_id = Depends(get_current_user_optional)
 ):
     request_id = str(uuid.uuid4())  # Tự sinh ID vì không còn lấy từ Fal.ai nữa
@@ -69,7 +68,7 @@ async def fire_vto_request(
             base64_data = product_file_path.split(",", 1)[1] if "," in product_file_path else product_file_path
             img_data = base64.b64decode(base64_data)
 
-            # Ghi Base64 ra thành file ảnh tạm trên ổ cứng
+            # Ghi Base64 ra thành file ảnh tạm trên ổ đĩa
             with tempfile.NamedTemporaryFile(delete=False, suffix=".png") as temp_garment:
                 temp_garment.write(img_data)
                 garment_path = temp_garment.name
@@ -98,7 +97,7 @@ async def fire_vto_request(
     # BƯỚC MỚI: LƯU VÀO DATABASE TRƯỚC
     # ==========================================
     repo = VirtualTryOnRepository(db)
-    new_try_on_record = repo.create_try_on(
+    new_try_on_record = await repo.create_try_on(
         user_id=current_user_id,
         product_path=product_url,
         product_name=product_name,
@@ -141,11 +140,11 @@ async def fire_vto_request(
 
 @router.get("/vto-history", response_model=List[VirtualTryOnSchema])
 async def get_by_user_id(
-        db: Session = Depends(get_db_session),
+        db: AsyncSession = Depends(get_db_session),
         current_user_id=Depends(get_current_user_optional)
 ):
     repo = VirtualTryOnRepository(db)
-    list_virtual_try_ons = repo.get_by_user_id(current_user_id)
+    list_virtual_try_ons = await repo.get_by_user_id(current_user_id)
 
     # Không cần list comprehension [Schema.from_orm(x) for x in list],
     # FastAPI tự động map nhờ from_attributes=True trong Schema

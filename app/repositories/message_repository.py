@@ -1,4 +1,5 @@
-from sqlalchemy.orm import Session
+from sqlalchemy import select, delete
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.entities.message import Message
 from app.repositories.base import BaseRepository
@@ -7,16 +8,17 @@ from app.repositories.base import BaseRepository
 class MessageRepository(BaseRepository[Message]):
     """Repository quản lý chi tiết từng dòng tin nhắn."""
 
-    def __init__(self, db: Session):
+    def __init__(self, db: AsyncSession):
         super().__init__(db, Message)
 
-    def sync_messages(self, session_id: str, messages_data: list) -> None:
+    async def sync_messages(self, session_id: str, messages_data: list) -> None:
         """
         Đồng bộ danh sách tin nhắn.
         Cách đơn giản cho Job chạy ngầm: Xóa cũ, Insert toàn bộ mới.
         """
         # Xóa history cũ của session này
-        self.db.query(Message).filter(Message.conversation_id == session_id).delete()
+        stmt = delete(Message).where(Message.conversation_id == session_id)
+        await self.db.execute(stmt)
 
         # Build danh sách objects
         new_messages = [
@@ -32,11 +34,14 @@ class MessageRepository(BaseRepository[Message]):
         if new_messages:
             self.db.add_all(new_messages)
 
-        self.db.commit()
+        await self.db.commit()
 
-    def get_messages_by_conversation(self, session_id: str):
+    async def get_messages_by_conversation(self, session_id: str):
         """Lấy toàn bộ tin nhắn của một session, sắp xếp theo thời gian tăng dần."""
-        return self.db.query(Message)\
-            .filter(Message.conversation_id == session_id)\
-            .order_by(Message.created_at.asc())\
-            .all()
+        stmt = (
+            select(Message)
+            .where(Message.conversation_id == session_id)
+            .order_by(Message.created_at.asc())
+        )
+        result = await self.db.execute(stmt)
+        return list(result.scalars().all())

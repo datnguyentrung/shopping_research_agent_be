@@ -2,7 +2,7 @@ from typing import cast, Any, Optional
 from uuid import UUID
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.dialects.postgresql import insert
 
 from app.entities.conversation import Conversation
@@ -13,33 +13,35 @@ from app.repositories.base import BaseRepository
 class ConversationRepository(BaseRepository[Conversation]):
     """Repository quản lý Meta data và State hội thoại (Warm Storage)."""
 
-    def __init__(self, db: Session):
+    def __init__(self, db: AsyncSession):
         super().__init__(db, Conversation)
 
-    def delete_conversation(self, session_id: UUID, user_id: UUID) -> None:
+    async def delete_conversation(self, session_id: UUID, user_id: UUID) -> None:
         """Tận dụng tối đa đơn Index trên user_id bằng cách SELECT trước, DELETE sau."""
         # Bước 1: Tìm kiếm (Database dùng index user_id để lọc)
-        conversation = self.db.query(Conversation).filter(
-            Conversation.user_id == user_id,  # Đưa cột có Index lên trước
+        stmt = select(Conversation).where(
+            Conversation.user_id == user_id,
             Conversation.id == session_id
-        ).first()
+        )
+        result = await self.db.execute(stmt)
+        conversation = result.scalars().first()
 
         # Bước 2: Xóa bằng Khóa chính (Tối ưu lock, an toàn tuyệt đối)
         if conversation:
-            self.db.delete(conversation)
-            self.db.commit()
+            await self.db.delete(conversation)
+            await self.db.commit()
 
 
-    def get_conversation_state(self, session_id: str) -> ShoppingState | None:
-        # Cập nhật luôn hàm này sang cú pháp 2.0 cho đồng bộ
+    async def get_conversation_state(self, session_id: str) -> ShoppingState | None:
         stmt = select(Conversation).where(Conversation.id == session_id)
-        record = self.db.scalars(stmt).first()
+        result = await self.db.execute(stmt)
+        record = result.scalars().first()
 
         if record:
             return cast(ShoppingState, cast(Any, record.state_blob))
         return None
 
-    def get_conversations_by_user_id(
+    async def get_conversations_by_user_id(
             self,
             user_id: UUID,
             limit: int,
@@ -61,7 +63,7 @@ class ConversationRepository(BaseRepository[Conversation]):
             count_stmt = count_stmt.where(search_filter)
 
         # 3. Đếm tổng số bản ghi (Dùng db.scalar cho câu lệnh count)
-        total_records = self.db.scalar(count_stmt) or 0
+        total_records = (await self.db.scalar(count_stmt)) or 0
 
         # 4. Xử lý Sort
         sort_column = getattr(Conversation, sort_by, Conversation.created_at)
@@ -75,6 +77,7 @@ class ConversationRepository(BaseRepository[Conversation]):
         stmt = stmt.offset(offset).limit(limit)
 
         # 6. Lấy dữ liệu (Dùng db.execute().scalars().all())
-        items = self.db.execute(stmt).scalars().all()
+        result = await self.db.execute(stmt)
+        items = result.scalars().all()
 
         return list(items), total_records

@@ -2,7 +2,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Query, Depends, HTTPException
 from sqlalchemy import Boolean
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 from uuid import UUID
 
 # Import 2 hàm xịn bạn vừa viết
@@ -27,11 +27,11 @@ async def list_conversations_by_user_id(
         # Riêng search mặc định là None thì giữ nguyên | None
         search: str | None = Query(None, description="Từ khóa tìm kiếm"),
 
-        db: Session = Depends(get_db_session)
+        db: AsyncSession = Depends(get_db_session)
 ) -> PageResponse[ConversationResponse]:
     repo = ConversationRepository(db)
 
-    items, total = repo.get_conversations_by_user_id(
+    items, total = await repo.get_conversations_by_user_id(
         user_id=user_id,
         limit=limit,
         offset=offset,
@@ -52,7 +52,7 @@ async def list_conversations_by_user_id(
 async def delete_conversation(
         conversation_id: UUID,  # Tên biến ở đây bắt buộc phải TRÙNG với tên trong ngoặc nhọn {conversation_id}
         current_user: Optional[UUID] = Depends(get_current_user_optional),
-        db: Session = Depends(get_db_session),
+        db: AsyncSession = Depends(get_db_session),
 ) -> bool:
     if not current_user:
         raise HTTPException(
@@ -62,7 +62,7 @@ async def delete_conversation(
 
     repo = ConversationRepository(db)
     try:
-        repo.delete_conversation(conversation_id, current_user)
+        await repo.delete_conversation(conversation_id, current_user)
         return True
     except Exception as e:
         # Log lỗi nếu cần thiết

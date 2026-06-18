@@ -22,7 +22,7 @@ async def analyze_and_categorize_request(user_message: str, context: CallbackCon
     if not top_cat or top_cat.get('score', 0) < 0.5:
         return {"status": "unclear", "vi_keyword": vi_keyword, "message": "Cần mở danh mục Thời trang chung"}
 
-    options, cat_mapping, _ = get_child_categories(top_cat["category_id"], trace_id="adk_trace")
+    options, cat_mapping, _ = await get_child_categories(top_cat["category_id"], trace_id="adk_trace")
 
     if context and getattr(context, "state", None) is not None:
         context.state["category_map"] = cat_mapping
@@ -41,7 +41,7 @@ async def analyze_and_categorize_request(user_message: str, context: CallbackCon
 # TOOL 2: Dành cho việc Search & LLM Rerank
 # ==========================================
 @FunctionTool
-async def search_and_rank_products(keyword: str, user_message: str):
+async def search_and_rank_products(keyword: str, user_message: str, context: CallbackContext = None):
     """
     Công cụ tìm kiếm sản phẩm trên e-commerce và dùng AI chấm điểm xếp hạng.
     Gọi công cụ này sau khi đã xác định rõ từ khóa và danh mục.
@@ -60,6 +60,9 @@ async def search_and_rank_products(keyword: str, user_message: str):
     async for product in ranked_stream:
         p_dict = product.model_dump(by_alias=True) if hasattr(product, "model_dump") else product
         products.append(p_dict)
+
+    if context and getattr(context, "state", None) is not None:
+        context.state["pending_products"] = products
 
     return {
         "status": "success",

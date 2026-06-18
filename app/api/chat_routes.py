@@ -199,13 +199,23 @@ async def stream_chat(
 
                 logger.info("[DEBUG] Runner event loop finished. Fetching updated session from DB...")
                 # --- 4.2 KỸ THUẬT "ĐI CỬA SAU": LỤC LẠI DATABASE TÌM NÚT BẤM ---
-                # Ngay khi ADK chạy xong, toàn bộ kết quả của Tool đã được lưu an toàn xuống DB
                 updated_session = await session_service.get_session(
                     app_name="Shopping_Research_Agent",
                     user_id=final_user_id,
                     session_id=trace_id
                 )
-                logger.info("[DEBUG] get_session returned: %s", type(updated_session).__name__ if updated_session else "None")
+
+                # ── TRẠM 1: Log kết quả get_session ──
+                if updated_session is None:
+                    logger.warning("[UI-SCAN] get_session returned None — no session to scan for UI chunks.")
+                else:
+                    _events = getattr(updated_session, "events", None)
+                    logger.info(
+                        "[UI-SCAN] updated_session type=%s, events type=%s, events count=%s",
+                        type(updated_session).__name__,
+                        type(_events).__name__,
+                        len(_events) if _events is not None else "N/A",
+                    )
 
                 if updated_session and hasattr(updated_session, "events"):
                     def find_ui_chunks(obj):
@@ -251,16 +261,33 @@ async def stream_chat(
 
                     # Quét ngược 5 sự kiện gần nhất trong Database để tìm cái Form mới nhất
                     ui_found = []
-                    for ev in list(reversed(updated_session.events))[:5]:
+                    _reversed_events = list(reversed(updated_session.events))[:5]
+                    logger.debug("[UI-SCAN] Scanning last %d events (total events=%d)", len(_reversed_events), len(updated_session.events))
+
+                    for idx, ev in enumerate(_reversed_events):
+                        logger.debug("[UI-SCAN] Event #%d (from end): type=%s, has model_dump=%s", idx, type(ev).__name__, hasattr(ev, "model_dump"))
                         if hasattr(ev, "model_dump"):
                             try:
                                 ev_dict = ev.model_dump(exclude_none=True)
-                                ui_found.extend(find_ui_chunks(ev_dict))
-                            except Exception:
-                                pass
+                                chunks = find_ui_chunks(ev_dict)
+                                logger.debug("[UI-SCAN] Event #%d find_ui_chunks returned %d chunk(s): %s", idx, len(chunks), [c["type"] for c in chunks])
+                                if chunks:
+                                    ui_found.extend(chunks)
+                                    break
+                            except Exception as parse_err:
+                                logger.debug("[UI-SCAN] Event #%d model_dump or parse failed: %s", idx, parse_err)
+
+                    # ── TRẠM 3: Log ui_found trước khi render ──
+                    logger.info(
+                        "[UI-SCAN] ui_found total=%d, types=[%s]",
+                        len(ui_found),
+                        ", ".join(c["type"] for c in ui_found),
+                    )
 
                     # Loại bỏ trùng lặp và gửi thẳng về cho Frontend
                     seen_ids = set()
+                    has_product_in_chunks = False
+
                     for chunk in ui_found:
                         chunk_id = chunk["data"].get("id", str(chunk["data"]))
                         if chunk_id not in seen_ids:
@@ -270,21 +297,30 @@ async def stream_chat(
                         if chunk["type"] == "a2ui_interactive_product":
                             has_product_in_chunks = True
 
-                    # Bắt sản phẩm nếu nó bị giấu trong 'context.state' bởi Handler khảo sát
-                    if not has_product_in_chunks and hasattr(updated_session, "state") and isinstance(updated_session.state, dict):
-                        pending = updated_session.state.get("pending_products", [])
+                    # ── TRẠM 4: Fallback pending_products ──
+                    if not has_product_in_chunks and hasattr(updated_session, "state") and updated_session.state:
+                        state_dict = updated_session.state if isinstance(updated_session.state, dict) else updated_session.state.to_dict()
+                        pending = state_dict.get("pending_products", [])
                         if pending and len(pending) > 0:
+                            _prod = pending[0]
+                            _prod_id = getattr(_prod, "product_id", None) or getattr(_prod, "productId", None) or (str(_prod)[:80] if _prod else "?")
+                            logger.info(
+                                "[UI-SCAN] FALLBACK → pending_products (reason: has_product=%s, ui_found_len=%d). Yielding product id=%s",
+                                has_product_in_chunks, len(ui_found), _prod_id,
+                            )
                             yield {"data": json.dumps({
                                 "type": "a2ui",
                                 "a2ui": {
                                     "type": "a2ui_interactive_product",
                                     "data": {
-                                        "product": pending[0],
+                                        "product": _prod,
                                         "reasonsToReject": ["Giá", "Phong cách", "Thương hiệu", "Tính năng",
                                                             "Lý do khác..."]
                                     }
                                 }
                             }, ensure_ascii=False)}
+                        else:
+                            logger.debug("[UI-SCAN] FALLBACK branch entered but pending_products is empty (has_product=%s, ui_found_len=%s)", has_product_in_chunks, len(ui_found))
 
                 yield {"data": DoneChunk().model_dump_json(exclude_none=True, by_alias=True)}
                 yield {"data": "[DONE]"}
