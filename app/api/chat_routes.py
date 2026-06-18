@@ -211,15 +211,36 @@ async def stream_chat(
                     def find_ui_chunks(obj):
                         chunks = []
                         if isinstance(obj, dict):
-                            # Bắt các loại Form UI từ mọi Tool của bạn
                             if "next_question" in obj and isinstance(obj["next_question"], dict):
                                 chunks.append({"type": "a2ui_questionnaire", "data": obj["next_question"]})
                             if "first_attribute" in obj and isinstance(obj["first_attribute"], dict):
                                 chunks.append({"type": "a2ui_questionnaire", "data": obj["first_attribute"]})
                             if "next_attribute" in obj and isinstance(obj["next_attribute"], dict):
                                 chunks.append({"type": "a2ui_questionnaire", "data": obj["next_attribute"]})
+                            if "all_attributes" in obj and isinstance(obj["all_attributes"], list):
+                                chunks.append({
+                                    "type": "a2ui_questionnaire_batch",
+                                    "data": {
+                                        "questions": obj["all_attributes"]
+                                    }
+                                })
                             if "child_options" in obj and isinstance(obj["child_options"], list):
-                                chunks.append({"type": "a2ui_questionnaire", "data": {"id": "cat_root", "name": "Chi tiết hơn, bạn muốn tìm loại nào?", "options": obj["child_options"]}})
+                                chunks.append({
+                                    "type": "a2ui_questionnaire",
+                                    "data": {
+                                        "id": "cat_root",
+                                        "name": "Chi tiết hơn, bạn muốn tìm loại nào?",
+                                        "options": obj["child_options"]
+                                    }
+                                })
+                            if "products" in obj and isinstance(obj["products"], list) and len(obj["products"]) > 0:
+                                chunks.append({
+                                    "type": "a2ui_interactive_product",
+                                    "data": {
+                                        "product": obj["products"][0],
+                                        "reasonsToReject": ["Giá", "Phong cách", "Thương hiệu", "Tính năng", "Lý do khác..."]
+                                    }
+                                })
 
                             for v in obj.values():
                                 chunks.extend(find_ui_chunks(v))
@@ -245,6 +266,25 @@ async def stream_chat(
                         if chunk_id not in seen_ids:
                             seen_ids.add(chunk_id)
                             yield {"data": json.dumps({"type": "a2ui", "a2ui": chunk})}
+
+                        if chunk["type"] == "a2ui_interactive_product":
+                            has_product_in_chunks = True
+
+                    # Bắt sản phẩm nếu nó bị giấu trong 'context.state' bởi Handler khảo sát
+                    if not has_product_in_chunks and hasattr(updated_session, "state") and isinstance(updated_session.state, dict):
+                        pending = updated_session.state.get("pending_products", [])
+                        if pending and len(pending) > 0:
+                            yield {"data": json.dumps({
+                                "type": "a2ui",
+                                "a2ui": {
+                                    "type": "a2ui_interactive_product",
+                                    "data": {
+                                        "product": pending[0],
+                                        "reasonsToReject": ["Giá", "Phong cách", "Thương hiệu", "Tính năng",
+                                                            "Lý do khác..."]
+                                    }
+                                }
+                            }, ensure_ascii=False)}
 
                 yield {"data": DoneChunk().model_dump_json(exclude_none=True, by_alias=True)}
                 yield {"data": "[DONE]"}

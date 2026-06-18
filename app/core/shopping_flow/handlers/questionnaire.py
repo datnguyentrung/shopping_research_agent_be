@@ -38,13 +38,14 @@ async def questionnaire_handler(
         context: CallbackContext = None,
 ) -> dict[str, Any]:
     """
-        Xử lý phản hồi từ bảng hỏi khảo sát (nhu cầu, kích cỡ, ngân sách...) của người dùng.
-        Gọi công cụ này khi người dùng submit câu trả lời hoặc bấm bỏ qua câu hỏi.
+    Xử lý phản hồi từ bảng hỏi khảo sát.
+    - 'SUBMIT_SURVEY' / 'SKIP_SURVEY': flow cũ (1 câu / 1 lượt) — vẫn giữ để tương thích.
+    - 'SUBMIT_ALL_SURVEY': flow mới — nhận TOÀN BỘ answers đã thu thập ở FE trong 1 lần.
 
-        Args:
-            action: Hành động của người dùng, nhận giá trị 'SUBMIT_SURVEY' hoặc 'SKIP_SURVEY'.
-            data: Dữ liệu tùy chọn mà người dùng đã chọn (Ví dụ: mảng các option hoặc text giá trị).
-        """
+    Args:
+        action: 'SUBMIT_SURVEY' | 'SKIP_SURVEY' | 'SUBMIT_ALL_SURVEY'
+        data: với SUBMIT_ALL_SURVEY, data là list[{"attribute_id": int, "selected_options": list}]
+    """
 
     # ADK chuẩn: dùng context.state (delta-aware) để đọc/ghi state
     session_data = {}
@@ -60,7 +61,65 @@ async def questionnaire_handler(
     user_id = session_data.get("user_id")
 
     try:
-        # 1. Ghi nhận câu trả lời nếu submit câu hỏi khảo sát
+        # ==========================================
+        # NHÁNH MỚI: NHẬN TOÀN BỘ ANSWERS 1 LẦN
+        # ==========================================
+        if action == "SUBMIT_ALL_SURVEY":
+            if not isinstance(data, list):
+                return {"status": "invalid_input", "message": "data phải là list các câu trả lời."}
+
+            session_data["answers"] = data  # ghi đè toàn bộ, không append từng cái
+
+            # Chạy ngầm scoring 1 LẦN cho TẤT CẢ options (gộp lại tránh N task riêng)
+            if user_id:
+                all_options = []
+                for ans in data:
+                    all_options.extend(ans.get("selected_options", []))
+                if all_options:
+                    def _run_scoring_sync():
+                        with SessionLocal() as db:
+                            StyleScoringService.update_user_style_score(
+                                db=db, user_id=user_id,
+                                selected_options=all_options,
+                                weight=3.0
+                            )
+                        GraphTrackingService.log_questionnaire_action(user_id, all_options)
+
+                    asyncio.create_task(asyncio.to_thread(_run_scoring_sync))
+
+            # Bỏ qua bước "còn attribute nào không" — đi thẳng vào search
+            final_search_keyword, min_price_filter, max_price_filter = build_search_keyword_from_answers(session_data)
+            user_message = _get_user_message_from_state(session_data)
+
+            raw_products, ranked_stream = await search_and_prepare_stream(
+                final_search_keyword=final_search_keyword,
+                user_message=user_message,
+                answers=session_data["answers"],
+                min_price_filter=min_price_filter,
+                max_price_filter=max_price_filter,
+                trace_id=session_id,
+            )
+
+            session_data["raw_products"] = raw_products
+            pending_products = []
+            async for product in ranked_stream:
+                pending_products.append(product)
+            session_data["pending_products"] = pending_products
+
+            if context: _sync_state(session_data, context)
+            if not pending_products:
+                return {"status": "no_products_found", "message": "Không tìm thấy sản phẩm phù hợp."}
+
+            return {
+                "status": "survey_completed_and_searched",
+                "total_found": len(pending_products),
+                "search_keyword": final_search_keyword,
+                "message": "Đã nhận toàn bộ câu trả lời, tìm kiếm và re-rank xong."
+            }
+
+        # ==========================================
+        # NHÁNH CŨ: SUBMIT_SURVEY / SKIP_SURVEY (giữ nguyên để tương thích ngược)
+        # ==========================================
         if action == "SUBMIT_SURVEY":
             current_attr_id = session_data.get("current_attribute_id")
             session_data["answers"].append({
@@ -130,7 +189,7 @@ async def questionnaire_handler(
             "status": "survey_completed_and_searched",
             "total_found": len(pending_products),
             "search_keyword": final_search_keyword,
-            "message": "Hoàn tất khảo sát, đã tìm kiếm và re-rank xong sản phẩm."
+            "message": "Hoàn tất khảo sát."
         }
 
     except Exception as exc:

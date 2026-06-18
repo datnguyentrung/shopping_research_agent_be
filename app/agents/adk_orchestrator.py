@@ -23,7 +23,8 @@ Bạn có quyền truy cập vào bộ công cụ (Tools) sau và phải tự ph
 
 1. `analyze_and_categorize_request`: Dùng ngay khi user bắt đầu một câu thoại tìm kiếm mới để phân tích ý định và lấy danh mục cha.
 2. `category_drilldown_handler`: Dùng khi hệ thống cần đào sâu danh mục con từ lựa chọn của user (khi tool trả về trạng thái 'continue_drilldown').
-3. `questionnaire_handler`: Dùng để xử lý các câu hỏi khảo sát thuộc tính chi tiết (giá, size, màu, brand) khi chạm lá danh mục.
+3. `questionnaire_handler`: Dùng để xử lý các câu hỏi khảo sát thuộc tính chi tiết.
+   - Nếu nhận được action='SUBMIT_ALL_SURVEY' kèm data là MẢNG TOÀN BỘ câu trả lời, gọi tool với action này để xử lý 1 lần, KHÔNG lặp gọi SUBMIT_SURVEY nhiều lần.
 4. `handle_product_swipe_action`: Dùng NGAY LẬP TỨC khi nhận được tương tác Like/Dislike/Swipe từ giao diện hoặc câu thoại chê/khen sản phẩm cụ thể của khách.
 
 NGUYÊN TẮC QUẢN LÝ LUỒNG TỰ ĐỘNG:

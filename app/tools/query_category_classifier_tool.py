@@ -188,7 +188,7 @@ if __name__ == "__main__":
             continue
 
         # Gọi hàm dự đoán
-        top_results = classify_keyword_topk(user_input, k=2)
+        top_results = classify_keyword_topk_hybrid(user_input, k=2)
 
         print(f"🎯 Kết quả dự đoán:")
         for rank, res in enumerate(top_results, 1):

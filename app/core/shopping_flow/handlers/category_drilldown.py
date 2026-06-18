@@ -117,16 +117,17 @@ async def category_drilldown_handler(
         attributes = build_attribute_questions(selected_cat_id, session_id)
 
         if attributes:
-            first_attr = attributes.pop(0)
-            session_data["attributes"] = attributes
-            session_data["current_attribute_id"] = first_attr["id"]
+            # KHÔNG pop(0) nữa — trả nguyên cụm để FE tự render tuần tự
+            # first_attr = attributes.pop(0)
+            session_data["attributes"] = attributes             # giữ nguyên để dùng khi SUBMIT_ALL
+            session_data["current_attribute_id"] = None         # không còn theo dõi "current" nữa
 
             _sync_state_to_context(session_data, context)
             return {
-                "status": "trigger_questionnaire",
-                "first_attribute": first_attr,
+                "status": "trigger_questionnaire",              # status mới, khác "trigger_questionnaire"
+                "first_attribute": attributes,                  # TRẢ HẾT, FE tự lặp
                 "total_attributes": len(attributes) + 1,
-                "message": "Đã chạm lá danh mục. Chuyển sang thu thập bộ câu hỏi thuộc tính."
+                "message": "Đã chạm lá danh mục. Trả toàn bộ bộ câu hỏi thuộc tính cho FE."
             }
 
         # TRƯỜNG HỢP 3: KHÔNG CÓ CÂU HỎI THUỘC TÍNH -> TIẾN HÀNH TÌM KIẾM LUÔN
