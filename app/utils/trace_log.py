@@ -40,6 +40,7 @@ def product_summary(product: Any) -> dict[str, Any]:
     return {
         "productId": product_dict.get("product_id") or product_dict.get("productId") or product_dict.get("id"),
         "name": product_dict.get("name"),
+        "productUrl": product_dict.get("product_url") or product_dict.get("productUrl"),
         "priceCurrent": product_dict.get("price_current") or product_dict.get("priceCurrent"),
         "ratingStar": product_dict.get("rating_star") or product_dict.get("ratingStar"),
         "platform": product_dict.get("platform"),

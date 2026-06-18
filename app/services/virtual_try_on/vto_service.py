@@ -88,7 +88,8 @@ async def run_vto_background_task(
 
             def call_openrouter():
                 return client.chat.completions.create(
-                    model="black-forest-labs/flux.2-klein-4b",
+                    # model="black-forest-labs/flux.2-klein-4b",
+                    model="black-forest-labs/flux.2-flex",
                     messages=[{"role": "user", "content": prompt_content}],
                     extra_body={"modalities": ["image"]}
                 )

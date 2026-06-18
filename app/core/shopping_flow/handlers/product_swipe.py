@@ -137,6 +137,15 @@ async def adk_product_swipe_node(state: ShoppingState):
                             }
                         )
                         current_price = float(rejected_product.get("price_current", 0)) if rejected_product else 0
+
+                        if current_price > 0:
+                            if "answers" not in state:
+                                state["answers"] = []
+                            state["answers"].append({
+                                "attribute_id": "dynamic_budget",
+                                "selected_options": [f"Dưới {int(current_price)} VND"]
+                            })
+
                         for p in state["pending_products"]:
                             p_dict = p.model_dump(by_alias=False) if hasattr(p, "model_dump") else p
                             if current_price == 0 or float(p_dict.get("price_current", 0)) <= (current_price * 1.1):
@@ -219,7 +228,12 @@ async def adk_product_swipe_node(state: ShoppingState):
                             new_keyword = _build_new_keyword(state, preferred_keywords)
                             state["vi_keyword"] = new_keyword
 
-                            from app.core.shopping_flow.phase_utils import search_and_prepare_stream
+                            # [FIX] Bổ sung import build_search_keyword_from_answers
+                            from app.core.shopping_flow.phase_utils import search_and_prepare_stream, \
+                                build_search_keyword_from_answers
+
+                            # [FIX] Tự động bóc tách lại min/max price từ state["answers"]
+                            _, min_price, max_price = build_search_keyword_from_answers(state)
 
                             # ── 38% ── Gọi API song song với từ khóa mới
                             yield A2UIChunk(a2ui={"type": "a2ui_processing_status",
@@ -231,6 +245,8 @@ async def adk_product_swipe_node(state: ShoppingState):
                                 final_search_keyword=new_keyword,
                                 user_message=new_keyword,
                                 answers=state.get("answers", []),
+                                min_price_filter=min_price,  # [FIX] Truyền mốc giá xuống Search Engine
+                                max_price_filter=max_price,  # [FIX] Truyền mốc giá xuống Search Engine
                                 trace_id=session_id,
                             )
                             state["raw_products"] = new_raw

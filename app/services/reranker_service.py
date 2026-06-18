@@ -46,6 +46,7 @@ async def rank_products_with_llm_stream(
         mini_products.append({
             "product_id": pid,
             "name": p_dict.get("name", ""),
+            "product_url": p_dict.get("product_url", ""),
             "price": p_dict.get("price_current", 0),
             "rating": p_dict.get("rating_star", 0),
             "sold": p_dict.get("sold_count", 0)
