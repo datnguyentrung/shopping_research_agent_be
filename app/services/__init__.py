@@ -1,4 +1,4 @@
 from app.services.redis_service import redis_service
-from app.services.lite_llm.generate_final_summary_stream_service import generate_final_summary_stream
+from app.services.lite_llm.generate_final_summary_stream_service import generate_final_summary_object
 from app.services.search_service import run_parallel_searches
 from app.services.lite_llm.analyze_dislike_reason_service import analyze_dislike_reason

@@ -28,6 +28,9 @@ async def analyze_and_categorize_request(user_message: str, context: CallbackCon
         context.state["category_map"] = cat_mapping
         context.state["current_category_id"] = top_cat["category_id"]
 
+        context.state["vi_keyword"] = vi_keyword
+        context.state["original_keyword"] = user_message
+
     return {
         "status": "success",
         "category_id": top_cat["category_id"],

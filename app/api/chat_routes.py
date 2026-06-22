@@ -6,6 +6,7 @@ from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
+from sqlalchemy import text
 from sse_starlette import EventSourceResponse
 
 from app.core.artifacts import artifact_service
@@ -15,9 +16,13 @@ from app.core.llm_models import MODELS_TO_TRY
 from app.memory.session_store import session_service
 from app.models.ui_chunks import ChatRequest, ErrorChunk, DoneChunk
 from app.utils.fallback_service import _is_retryable_error
+from app.core.shopping_flow.ui_chunks import build_interactive_product_chunk
+from app.core.shopping_flow.handlers.product_swipe import adk_product_swipe_node
+from app.core.database import AsyncSessionLocal
 
 # Import ADK
 from google.adk.runners import Runner
+from google.adk.events import Event, EventActions
 from google.genai.types import Content, Part
 import logging
 # Khởi tạo logger
@@ -90,6 +95,90 @@ async def stream_chat(
                 user_id=final_user_id,
                 state=initial_state
             )
+
+        # ==========================================
+        # FAST-PATH CHUYÊN DỤNG CHO PRODUCT SWIPE (BỎ QUA LLM)
+        # ==========================================
+        if payload.hidden_events and payload.hidden_events.action == "PRODUCT_FEEDBACK":
+            logger.info("🚀 Kích hoạt Fast-Path cho Product Swipe, bypass LLM!")
+
+            # [DEBUG] Log raw session state type & hidden_events
+            logger.info(f"[SWIPE-DEBUG] current_session.state type={type(current_session.state)}, is_None={current_session.state is None}")
+            logger.info(f"[SWIPE-DEBUG] hidden_events.action={payload.hidden_events.action}, payload type={type(payload.hidden_events.payload)}")
+            logger.info(f"[SWIPE-DEBUG] hidden_events.payload={json.dumps(payload.hidden_events.payload, ensure_ascii=False, default=str)[:500] if payload.hidden_events.payload else 'None'}")
+
+            # Lấy state hiện tại (Đảm bảo là dạng Dictionary)
+            try:
+                state_dict = current_session.state \
+                    if isinstance(current_session.state, dict) else current_session.state.to_dict()
+            except Exception as state_err:
+                logger.error(f"[SWIPE-DEBUG] FAILED to convert state to dict: {state_err}", exc_info=True)
+                state_dict = {}
+
+            # [DEBUG] Log state_dict keys & pending_products count
+            state_keys = list(state_dict.keys()) if isinstance(state_dict, dict) else "NOT_A_DICT"
+            pending_count = len(state_dict.get("pending_products", [])) if isinstance(state_dict, dict) else "N/A"
+            logger.info(f"[SWIPE-DEBUG] state_dict keys={state_keys}, pending_products count={pending_count}")
+            logger.info(f"[SWIPE-DEBUG] whitelist count={len(state_dict.get('whitelist', []))}, blacklist count={len(state_dict.get('blacklist', []))}")
+
+            # Nhồi tín hiệu vào cho node xử lý
+            state_dict["hidden_action"] = payload.hidden_events.action
+            state_dict["hidden_payload"] = payload.hidden_events.payload
+            state_dict["session_id"] = trace_id
+            state_dict["user_id"] = final_user_id
+
+            try:
+                # Chạy thẳng logic hardcode cực nhanh của bạn
+                chunk_count = 0
+                logger.info("[SWIPE-DEBUG] Bắt đầu iterate adk_product_swipe_node...")
+                async for chunk in adk_product_swipe_node(state_dict):
+                    chunk_count += 1
+                    chunk_type = type(chunk).__name__
+                    chunk_repr = str(chunk)[:200]
+                    logger.info(f"[SWIPE-DEBUG] chunk #{chunk_count}: type={chunk_type}, repr={chunk_repr}")
+
+                    if isinstance(chunk, dict) and "state_update" in chunk:
+                        # Persist state delta via ADK append_event
+                        state_update = chunk["state_update"]
+                        current_session.state = state_update
+
+                        # BẮN THẲNG SQL: Ép DB lưu giỏ hàng trong 1 nốt nhạc, không dùng ADK Event
+                        async def _save_state_bg(state_to_save, s_id):
+                            try:
+                                async with AsyncSessionLocal() as db:
+                                    await db.execute(
+                                        text(
+                                            "UPDATE sessions SET state = CAST(:state AS jsonb), update_time = NOW() WHERE id = :id"),
+                                        {
+                                            "state": json.dumps(state_update, ensure_ascii=False),
+                                            "id": trace_id
+                                        }
+                                    )
+                                    await db.commit()
+                                logger.info("[SWIPE-DEBUG] State saved to DB successfully")
+                            except Exception as db_err:
+                                logger.error(f"Lỗi lưu State bằng Raw SQL: {db_err}", exc_info=True)
+
+                        asyncio.create_task(_save_state_bg(state_update, trace_id))
+
+                        continue
+
+                    if hasattr(chunk, "model_dump_json"):
+                        yield {"data": chunk.model_dump_json(exclude_none=True, by_alias=True)}
+                    else:
+                        yield {"data": json.dumps(chunk, ensure_ascii=False)}
+
+                logger.info(f"[SWIPE-DEBUG] Generator finished. Total chunks={chunk_count}")
+                # Đóng luồng ngay lập tức
+                yield {"data": DoneChunk().model_dump_json(exclude_none=True, by_alias=True)}
+                yield {"data": "[DONE]"}
+                return  # THOÁT HẲN, KHÔNG CHẠY XUỐNG RUNNER NỮA!
+
+            except Exception as e:
+                logger.error(f"Lỗi Fast-Path: {e}", exc_info=True)
+                yield {"data": ErrorChunk(error=str(e)).model_dump_json()}
+                yield {"data": "[DONE]"}
+                return
 
         # ==========================================
         # 4. KÍCH HOẠT LUỒNG CHAT ADK VỚI FALLBACK MODEL
@@ -308,17 +397,10 @@ async def stream_chat(
                                 "[UI-SCAN] FALLBACK → pending_products (reason: has_product=%s, ui_found_len=%d). Yielding product id=%s",
                                 has_product_in_chunks, len(ui_found), _prod_id,
                             )
-                            yield {"data": json.dumps({
-                                "type": "a2ui",
-                                "a2ui": {
-                                    "type": "a2ui_interactive_product",
-                                    "data": {
-                                        "product": _prod,
-                                        "reasonsToReject": ["Giá", "Phong cách", "Thương hiệu", "Tính năng",
-                                                            "Lý do khác..."]
-                                    }
-                                }
-                            }, ensure_ascii=False)}
+
+                            chunk_obj = build_interactive_product_chunk(_prod)
+
+                            yield {"data": chunk_obj.model_dump_json(exclude_none=True, by_alias=True)}
                         else:
                             logger.debug("[UI-SCAN] FALLBACK branch entered but pending_products is empty (has_product=%s, ui_found_len=%s)", has_product_in_chunks, len(ui_found))
 
@@ -350,21 +432,20 @@ async def get_chat_history(
     Endpoint cho FE gọi khi load lại trang để vẽ lại lịch sử:
     Chỉ bao gồm câu hỏi gốc và báo cáo Final Summary.
     """
+    final_user_id = str(current_user) if current_user else "guest"
+
     session = await session_service.get_session(
         app_name="Shopping_Research_Agent",
         session_id=session_id,
-        user_id=current_user
+        user_id=final_user_id
     )
 
     history = []
-    if session and session.turns:
-        for turn in session.turns:
-            # Lọc bỏ các turn của tool/system, chỉ giữ lại user và model để vẽ UI
-            if turn.role in ["user", "model"]:
-                history.append({
-                    "role": "assistant" if turn.role == "model" else "user",
-                    "content": turn.text
-                })
+    if session and hasattr(session, "state") and session.state:
+        state_dict = session.state if isinstance(session.state, dict) else session.state.to_dict()
+
+        # Lấy trực tiếp mảng chat_history mà bạn đã cất công lưu trong logic Swipe
+        history = state_dict.get("chat_history", [])
 
     return {
         "sessionId": session_id,
