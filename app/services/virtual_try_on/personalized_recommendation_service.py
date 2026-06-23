@@ -158,7 +158,7 @@ async def _fetch_ranked_products_stream(
             trace_id=trace_id,
     ):
         p_dict = product.model_dump(by_alias=False) if hasattr(product, "model_dump") else product
-        raw_pid = p_dict.get("productId") or p_dict.get("product_id")
+        raw_pid = p_dict.get("product_id") or p_dict.get("productId")
         pid = str(raw_pid) if raw_pid is not None else ""
 
         if not pid:
@@ -190,7 +190,7 @@ async def _fetch_ranked_products_stream(
             p_dict = p.model_dump(by_alias=False) if hasattr(p, "model_dump") else p
 
             # 🔥 SỬA VẤN ĐỀ 3: Lấy ID an toàn hỗ trợ cả camelCase lẫn snake_case
-            raw_pid = p_dict.get("productId") or p_dict.get("product_id")
+            raw_pid = p_dict.get("product_id") or p_dict.get("productId")
             pid = str(raw_pid) if raw_pid is not None else ""
 
             # Chỉ thêm vào nếu pid có giá trị thực sự (không rỗng)
@@ -479,7 +479,7 @@ async def get_personalized_outfit_recommendations_stream(
         merged: list[CapturedData] = []
         for p in all_products:
             p_dict = p.model_dump(by_alias=False) if hasattr(p, "model_dump") else p
-            raw_pid = p_dict.get("productId") or p_dict.get("product_id")
+            raw_pid = p_dict.get("product_id") or p_dict.get("productId")
             pid = str(raw_pid) if raw_pid is not None else ""
             if not pid:
                 continue

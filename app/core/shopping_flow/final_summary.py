@@ -40,8 +40,8 @@ async def generate_final_summary_with_llm(
         }
     )
 
-    whitelist_ids = [str(item.get("productId") or item.get("product_id")) for item in whitelist]
-    blacklist_ids = [str(item.get("productId") or item.get("product_id")) for item in blacklist]
+    whitelist_ids = [str(item.get("product_id") or item.get("productId")) for item in whitelist]
+    blacklist_ids = [str(item.get("product_id") or item.get("productId")) for item in blacklist]
     interacted_ids = set(whitelist_ids + blacklist_ids)
 
     for prod in all_products:

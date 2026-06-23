@@ -27,6 +27,35 @@ _CONTEXT_SIGNALS = {
 }
 
 
+def _normalize_to_snake_case(data: dict) -> dict:
+    """Convert camelCase keys from frontend to snake_case for DB storage."""
+    mapping = {
+        "productId": "product_id",
+        "productName": "product_name",
+        "productUrl": "product_url",
+        "imageUrl": "image_url",
+        "mainImage": "main_image",
+        "priceCurrent": "price_current",
+        "priceOriginal": "price_original",
+        "ratingStar": "rating_star",
+        "ratingCount": "rating_count",
+        "soldCount": "sold_count",
+        "shopName": "shop_name",
+        "shopLocation": "shop_location",
+        "shopId": "shop_id",
+    }
+    result = {}
+    for k, v in data.items():
+        snake_key = mapping.get(k, k)
+        if isinstance(v, dict):
+            result[snake_key] = _normalize_to_snake_case(v)
+        elif isinstance(v, list):
+            result[snake_key] = [_normalize_to_snake_case(item) if isinstance(item, dict) else item for item in v]
+        else:
+            result[snake_key] = v
+    return result
+
+
 def _sync_state(session_data: dict, context: CallbackContext):
     """Đẩy thay đổi từ local dict vào context.state (delta-aware)."""
     if context and getattr(context, "state", None) is not None:
@@ -92,12 +121,12 @@ async def adk_product_swipe_node(state: ShoppingState):
             target_product = data.get("product", {})
             pid_from_fe = str(data.get("productId", ""))
 
-            if not target_product and "productId" in data:
-                pid = str(data["productId"])
+            if not target_product and ("productId" in data or "product_id" in data):
+                pid = str(data.get("productId") or data.get("product_id"))
                 raw_list = state.get("raw_products", [])
                 for rp in raw_list:
                     p_dict = rp.model_dump(by_alias=False) if hasattr(rp, "model_dump") else rp
-                    if str(p_dict.get("product_id") or p_dict.get("productId")) == pid:
+                    if str(p_dict.get("product_id")) == pid:
                         target_product = p_dict
                         break
 
@@ -115,7 +144,7 @@ async def adk_product_swipe_node(state: ShoppingState):
 
             if decision == "like":
                 logger.info(f"[SWIPE-NODE] LIKE branch | product_name={product_name[:60]}")
-                state["whitelist"].append(data)
+                state["whitelist"].append(_normalize_to_snake_case(data))
 
                 # ── [NEW] ĐIỂM CỘNG (+1.0) KHI KHÁCH LIKE ──
                 if user_id and product_name:
@@ -145,7 +174,7 @@ async def adk_product_swipe_node(state: ShoppingState):
                 )
             elif decision == "dislike":
                 logger.info(f"[SWIPE-NODE] DISLIKE branch | reason={data.get('reason', 'N/A')}, product_name={product_name[:60]}")
-                state["blacklist"].append(data)
+                state["blacklist"].append(_normalize_to_snake_case(data))
                 reason = data.get("reason", "")
                 # rejected_product = data.get("product", {})
 
@@ -293,7 +322,7 @@ async def adk_product_swipe_node(state: ShoppingState):
                             state["raw_products"] = new_raw
 
                             interacted_ids = {
-                                str(item.get("productId") or item.get("product_id"))
+                                str(item.get("product_id") or item.get("productId"))
                                 for item in state.get("whitelist", []) + state.get("blacklist", [])
                             }
 
@@ -495,7 +524,7 @@ async def handle_product_swipe_action(
     try:
         # ── XỬ LÝ KHI USER LIKE ──
         if decision == "like":
-            session_data["whitelist"].append(target_product)
+            session_data["whitelist"].append(_normalize_to_snake_case(target_product))
 
             if user_id and product_name:
                 async def _run_like_scoring():
@@ -516,7 +545,7 @@ async def handle_product_swipe_action(
 
         # ── XỬ LÝ KHI USER DISLIKE ──
         elif decision == "dislike":
-            session_data["blacklist"].append(target_product)
+            session_data["blacklist"].append(_normalize_to_snake_case(target_product))
 
             if user_id and product_name and reason:
                 async def _run_dislike_scoring():

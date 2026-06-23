@@ -18,4 +18,8 @@ async def generate_final_summary_stream(prompt: str):
 
     # Đẩy thẳng vào generator dùng chung, không cần viết lại vòng lặp try-catch nữa!
     async for chunk in generate_stream_with_fallback_async(contents=contents, config=config):
-        yield chunk
+        cleaned = chunk
+        if hasattr(chunk, "thoughts") and chunk.thoughts:
+            cleaned = chunk.text if hasattr(chunk, "text") else chunk
+
+        yield cleaned

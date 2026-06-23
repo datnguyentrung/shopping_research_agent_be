@@ -18,6 +18,7 @@ from app.models.ui_chunks import ChatRequest, ErrorChunk, DoneChunk
 from app.utils.fallback_service import _is_retryable_error
 from app.core.shopping_flow.ui_chunks import build_interactive_product_chunk
 from app.core.shopping_flow.handlers.product_swipe import adk_product_swipe_node
+from app.core.shopping_flow.progress_queue import bind_queue
 from app.core.database import AsyncSessionLocal
 
 # Import ADK
@@ -49,7 +50,7 @@ async def stream_chat(
         effective_user_id = str(current_user) if current_user else None
 
         if not effective_user_id and payload.hidden_events and isinstance(payload.hidden_events.payload, dict):
-            uid_str = payload.hidden_events.payload.get("userId") or payload.hidden_events.payload.get("user_id")
+            uid_str = payload.hidden_events.payload.get("user_id") or payload.hidden_events.payload.get("userId")
             if uid_str:
                 effective_user_id = uid_str
 
@@ -87,7 +88,7 @@ async def stream_chat(
 
             initial_state = {}
             if effective_user_id:
-                initial_state["userId"] = effective_user_id
+                initial_state["user_id"] = effective_user_id
 
             current_session = await session_service.create_session(
                 session_id=trace_id,
@@ -96,10 +97,22 @@ async def stream_chat(
                 state=initial_state
             )
 
+        state_dict = {}
+        if current_session and current_session.state:
+            state_dict = current_session.state if isinstance(current_session.state, dict) else {}
+
+        should_fast_path = (
+            payload.hidden_events
+            and payload.hidden_events.action == "PRODUCT_FEEDBACK"
+        ) or (
+            state_dict.get("phase") in ("PRODUCT_SWIPE", "FINAL_SUMMARY")
+            and payload.hidden_events
+        )
+
         # ==========================================
         # FAST-PATH CHUYÊN DỤNG CHO PRODUCT SWIPE (BỎ QUA LLM)
         # ==========================================
-        if payload.hidden_events and payload.hidden_events.action == "PRODUCT_FEEDBACK":
+        if should_fast_path:
             logger.info("🚀 Kích hoạt Fast-Path cho Product Swipe, bypass LLM!")
 
             # [DEBUG] Log raw session state type & hidden_events
@@ -131,6 +144,24 @@ async def stream_chat(
                 # Chạy thẳng logic hardcode cực nhanh của bạn
                 chunk_count = 0
                 logger.info("[SWIPE-DEBUG] Bắt đầu iterate adk_product_swipe_node...")
+
+                # BẮN THẲNG SQL: Ép DB lưu giỏ hàng trong 1 nốt nhạc, không dùng ADK Event
+                async def _save_state_bg(state_to_save, s_id):
+                    try:
+                        async with AsyncSessionLocal() as db:
+                            await db.execute(
+                                text(
+                                    "UPDATE sessions SET state = CAST(:state AS jsonb), update_time = NOW() WHERE id = :id"),
+                                {
+                                    "state": json.dumps(state_to_save, ensure_ascii=False),
+                                    "id": s_id
+                                }
+                            )
+                            await db.commit()
+                        logger.info("[SWIPE-DEBUG] State saved to DB successfully")
+                    except Exception as db_err:
+                        logger.error(f"Lỗi lưu State bằng Raw SQL: {db_err}", exc_info=True)
+
                 async for chunk in adk_product_swipe_node(state_dict):
                     chunk_count += 1
                     chunk_type = type(chunk).__name__
@@ -142,24 +173,9 @@ async def stream_chat(
                         state_update = chunk["state_update"]
                         current_session.state = state_update
 
-                        # BẮN THẲNG SQL: Ép DB lưu giỏ hàng trong 1 nốt nhạc, không dùng ADK Event
-                        async def _save_state_bg(state_to_save, s_id):
-                            try:
-                                async with AsyncSessionLocal() as db:
-                                    await db.execute(
-                                        text(
-                                            "UPDATE sessions SET state = CAST(:state AS jsonb), update_time = NOW() WHERE id = :id"),
-                                        {
-                                            "state": json.dumps(state_update, ensure_ascii=False),
-                                            "id": trace_id
-                                        }
-                                    )
-                                    await db.commit()
-                                logger.info("[SWIPE-DEBUG] State saved to DB successfully")
-                            except Exception as db_err:
-                                logger.error(f"Lỗi lưu State bằng Raw SQL: {db_err}", exc_info=True)
-
-                        asyncio.create_task(_save_state_bg(state_update, trace_id))
+                        # save_task = asyncio.create_task(_save_state_bg(state_update, trace_id))
+                        # await save_task
+                        await _save_state_bg(state_update, trace_id)
 
                         continue
 
@@ -242,49 +258,68 @@ async def stream_chat(
             )
 
             try:
-                # --- 4.1 BẮT TEXT VÀ THANH TIẾN TRÌNH ---
-                logger.info("[DEBUG] Starting to iterate runner events...")
-                async for event in _run_with_fallback():
-                    logger.info("[DEBUG] Received event from runner: type=%s, content=%s", type(event).__name__, str(event)[:200])
-                    if isinstance(event, dict):
-                        if "productId" in event or "product_id" in event:
-                            yield {"data": json.dumps({"type": "a2ui", "a2ui": {"type": "a2ui_single_product_received", "data": {"product": event}}})}
-                        else:
-                            yield {"data": json.dumps(event)}
-                        continue
-                    elif isinstance(event, str) and event.strip():
-                        yield {"data": json.dumps({"type": "message", "content": event.strip(), "sessionId": trace_id})}
+                # --- 4.1 CHẠY RUNNER SONG SONG VỚI PROGRESS QUEUE ---
+                progress_queue = asyncio.Queue()
+                bind_queue(progress_queue)
+
+                runner_error = None
+
+                async def _run_runner():
+                    """Task ngầm: chạy ADK runner, đẩy mọi event vào queue."""
+                    nonlocal runner_error
+                    try:
+                        async for event in _run_with_fallback():
+                            await progress_queue.put(event)
+                    except Exception as e:
+                        runner_error = e
+                    finally:
+                        await progress_queue.put(None)  # sentinel: runner done
+
+                asyncio.create_task(_run_runner())
+
+                # Task chính: lắng nghe queue, yield về FE ngay lập tức
+                while True:
+                    item = await progress_queue.get()
+                    if item is None:
+                        break
+
+                    # ── Progress chunk từ handlers ──
+                    if isinstance(item, dict) and item.get("type") == "progress":
+                        yield {"data": json.dumps({"type": "a2ui", "a2ui": {"type": "a2ui_processing_status", "data": item}})}
                         continue
 
+                    # ── Dict event (product dict, etc.) ──
+                    if isinstance(item, dict):
+                        if "product_id" in item or "productId" in item:
+                            yield {"data": json.dumps({"type": "a2ui", "a2ui": {"type": "a2ui_single_product_received", "data": {"product": item}}})}
+                        else:
+                            yield {"data": json.dumps(item)}
+                        continue
+
+                    # ── String event (model text) ──
+                    if isinstance(item, str) and item.strip():
+                        yield {"data": json.dumps({"type": "message", "content": item.strip(), "sessionId": trace_id})}
+                        continue
+
+                    # ── ADK Event object ──
                     ai_text = ""
-                    if hasattr(event, "message") and event.message:
-                        if hasattr(event.message, "parts") and event.message.parts:
-                            for part in event.message.parts:
+                    if hasattr(item, "message") and item.message:
+                        if hasattr(item.message, "parts") and item.message.parts:
+                            for part in item.message.parts:
                                 if hasattr(part, "text") and isinstance(part.text, str):
                                     ai_text += part.text + "\n"
                     if not ai_text:
-                        if hasattr(event, "text") and isinstance(event.text, str):
-                            ai_text = event.text
-                        elif hasattr(event, "content") and isinstance(event.content, str):
-                            ai_text = event.content
+                        if hasattr(item, "text") and isinstance(item.text, str):
+                            ai_text = item.text
+                        elif hasattr(item, "content") and isinstance(item.content, str):
+                            ai_text = item.content
 
                     ai_text = ai_text.strip()
                     if ai_text:
-                        yield {"data": json.dumps({"type": "message", "content": ai_text, "sessionId": trace_id})}
+                        yield {"data": json.dumps({"type": "message", "content": ai_text})}
 
-                    tool_calls = []
-                    if hasattr(event, "actions") and getattr(event.actions, "tool_calls", None):
-                        tool_calls = event.actions.tool_calls
-                    for tc in tool_calls:
-                        tool_name = tc.get("name", "") if isinstance(tc, dict) else getattr(tc, "name", "")
-                        if tool_name == "analyze_and_categorize_request":
-                            yield {"data": json.dumps({"type": "a2ui", "a2ui": {"type": "a2ui_processing_status", "data": {"statusText": "🔍 Đang phân tích yêu cầu...", "progressPercent": 15}}})}
-                        elif tool_name == "search_and_rank_products":
-                            yield {"data": json.dumps({"type": "a2ui", "a2ui": {"type": "a2ui_processing_status", "data": {"statusText": "🛒 Đang quét kho hàng...", "progressPercent": 60}}})}
-                        elif tool_name == "category_drilldown_handler":
-                            yield {"data": json.dumps({"type": "a2ui", "a2ui": {"type": "a2ui_processing_status", "data": {"statusText": "📂 Đang phân loại danh mục...", "progressPercent": 30}}})}
-                        elif tool_name == "questionnaire_handler":
-                            yield {"data": json.dumps({"type": "a2ui", "a2ui": {"type": "a2ui_processing_status", "data": {"statusText": "📝 Đang xử lý câu trả lời...", "progressPercent": 45}}})}
+                if runner_error:
+                    raise runner_error
 
                 logger.info("[DEBUG] Runner event loop finished. Fetching updated session from DB...")
                 # --- 4.2 KỸ THUẬT "ĐI CỬA SAU": LỤC LẠI DATABASE TÌM NÚT BẤM ---
@@ -332,6 +367,22 @@ async def stream_chat(
                                         "options": obj["child_options"]
                                     }
                                 })
+                            if "statusText" in obj and "progressPercent" in obj:
+                                chunks.append({
+                                    "type": "a2ui_processing_status",
+                                    "data": {
+                                        "statusText": obj["statusText"],
+                                        "progressPercent": obj.get("progressPercent", 0),
+                                    },
+                                })
+                            if obj.get("type") == "a2ui_done" or (not any(k in obj for k in ["next_question", "products", "statusText"])):
+                                # Neu dict trong hoac co type = a2ui_done
+                                pass
+
+                            # ✅ THÊM: Nhận diện message content
+                            if "content" in obj and isinstance(obj.get("content"), str) and "type" in obj:
+                                chunks.append({"type": "message", "data": obj})
+
                             if "products" in obj and isinstance(obj["products"], list) and len(obj["products"]) > 0:
                                 chunks.append({
                                     "type": "a2ui_interactive_product",
@@ -381,7 +432,16 @@ async def stream_chat(
                         chunk_id = chunk["data"].get("id", str(chunk["data"]))
                         if chunk_id not in seen_ids:
                             seen_ids.add(chunk_id)
-                            yield {"data": json.dumps({"type": "a2ui", "a2ui": chunk})}
+
+                            # ✅ Message chunks: gửi trực tiếp, KHÔNG bọc a2ui
+                            if chunk["type"] == "message":
+                                yield {"data": json.dumps({
+                                    "type": "message",
+                                    "content": chunk["data"].get("content", ""),
+                                })}
+                            # ✅ Các chunk khác: gói thành a2ui như cũ
+                            else:
+                                yield {"data": json.dumps({"type": "a2ui", "a2ui": chunk})}
 
                         if chunk["type"] == "a2ui_interactive_product":
                             has_product_in_chunks = True
