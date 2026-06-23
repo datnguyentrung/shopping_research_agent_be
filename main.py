@@ -13,7 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
 from app.core.config import settings
-from app.api import chat_router, virtual_try_on_router, websocket_vto_router, conversation_router, \
+from app.api import chat_router, virtual_try_on_router, websocket_vto_router, session_router, \
     outfit_recommendation_router
 from app.core.neo4j_client import Neo4jClient
 from app.services import redis_service
@@ -141,7 +141,7 @@ app = FastAPI(
 # Add CORS middleware
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Trong production nên giới hạn lại domain frontend
+    allow_origins=["http://localhost:5173"],  # Trong production nên giới hạn lại domain frontend
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -154,7 +154,7 @@ app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.include_router(chat_router)  # Endpoint chat hiện tại
 app.include_router(virtual_try_on_router)  # Endpoint research
 app.include_router(websocket_vto_router)
-app.include_router(conversation_router)
+app.include_router(session_router)
 app.include_router(outfit_recommendation_router)
 
 

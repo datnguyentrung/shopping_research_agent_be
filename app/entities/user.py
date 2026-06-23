@@ -13,7 +13,5 @@ class User(Base):
     avatar_url = Column(Text)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
-    # Relationship
-    conversations = relationship("Conversation", back_populates="user", cascade="all, delete-orphan")
     # THÊM MỚI: Relationship cho VirtualTryOn
     virtual_try_ons = relationship("VirtualTryOn", back_populates="user", cascade="all, delete-orphan")
