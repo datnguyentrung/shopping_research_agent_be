@@ -11,6 +11,7 @@ from app.core.shopping_flow.phase_utils import (
     get_child_categories,
     search_and_prepare_stream,
 )
+from app.core.shopping_flow.progress_queue import push
 from app.memory.adk_state import ShoppingState
 
 
@@ -90,6 +91,7 @@ async def category_drilldown_handler(
 
     try:
         # Lấy các danh mục con trong DB
+        push("Đang đào sâu danh mục...", 22)
         options, updated_cat_map, children = await get_child_categories(selected_cat_id, session_id)
 
         # TRƯỜNG HỢP 1: CÒN DANH MỤC CON -> TIẾP TỤC ĐÀO SÂU
@@ -113,6 +115,7 @@ async def category_drilldown_handler(
 
         # TRƯỜNG HỢP 2: ĐÃ TỚI CẤP CUỐI (LEAF CATEGORY) -> DỰNG BỘ CÂU HỎI THUỘC TÍNH (ATTRIBUTES)
         session_data["leaf_category_name"] = selected_name
+        push("Đã tìm danh mục con, đang xác định thuộc tính...", 28)
         attributes = await build_attribute_questions(selected_cat_id, session_id)
 
         if attributes:

@@ -3,6 +3,7 @@ from google.adk.tools import FunctionTool
 from app.tools.gg_translate_tool import get_bilingual_and_correct
 from app.tools.query_category_classifier_tool import classify_keyword_topk
 from app.core.shopping_flow.phase_utils import get_child_categories, search_and_prepare_stream
+from app.core.shopping_flow.progress_queue import push
 
 
 # ==========================================
@@ -13,15 +14,18 @@ async def analyze_and_categorize_request(user_message: str, context: CallbackCon
     """
     Công cụ để dịch từ khóa, phân loại danh mục sản phẩm và tra cứu danh mục con.
     """
+    push("Đang dịch từ khóa...", 3)
     translation = await get_bilingual_and_correct(user_message)
     vi_keyword, en_keyword = translation.get("vi"), translation.get("en")
 
+    push("Đang phân loại danh mục sản phẩm...", 8)
     categories = classify_keyword_topk(en_keyword, k=1)
     top_cat = categories[0] if categories else None
 
     if not top_cat or top_cat.get('score', 0) < 0.5:
         return {"status": "unclear", "vi_keyword": vi_keyword, "message": "Cần mở danh mục Thời trang chung"}
 
+    push("Đã xác định danh mục, đang tra cứu chi tiết...", 14)
     options, cat_mapping, _ = await get_child_categories(top_cat["category_id"], trace_id="adk_trace")
 
     if context and getattr(context, "state", None) is not None:

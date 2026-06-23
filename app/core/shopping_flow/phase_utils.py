@@ -11,6 +11,7 @@ from app.core.database import AsyncSessionLocal
 from app.services.reranker_service import rank_products_with_llm_stream
 from app.services.search_service import run_parallel_searches
 from app.utils.trace_log import trace_print
+from app.core.shopping_flow.progress_queue import push
 
 
 async def stream_static_message(text: str, chunk_size: int = 3, delay: float = 0.03):
@@ -112,6 +113,8 @@ async def search_and_prepare_stream(
         maxPrice=max_price_filter,
     )
 
+    push("Đang quét kho hàng từ nhiều nguồn...", 48)
+
     raw_products = await run_parallel_searches(
         final_search_keyword,
         min_price_filter,
@@ -120,6 +123,7 @@ async def search_and_prepare_stream(
     )
 
     filtered_products = apply_product_filters(raw_products, answers)
+    push(f"Đã tìm thấy {len(filtered_products)} sản phẩm, đang lọc...", 58)
     ranked_stream = rank_products_with_llm_stream(filtered_products, user_message, answers, trace_id=trace_key)
 
     trace_print(

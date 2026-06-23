@@ -7,6 +7,7 @@ from google.adk.agents.callback_context import CallbackContext
 from google.adk.tools import FunctionTool
 
 from app.core.shopping_flow.phase_utils import search_and_prepare_stream, build_search_keyword_from_answers
+from app.core.shopping_flow.progress_queue import push
 from app.memory.adk_state import ShoppingState
 from app.core.database import AsyncSessionLocal
 from app.services.graph.graph_tracking_service import GraphTrackingService
@@ -70,6 +71,8 @@ async def questionnaire_handler(
 
             session_data["answers"] = data  # ghi đè toàn bộ, không append từng cái
 
+            push("Đang xử lý câu trả lời khảo sát...", 38)
+
             # Chạy ngầm scoring 1 LẦN cho TẤT CẢ options (gộp lại tránh N task riêng)
             if user_id:
                 all_options = []
@@ -88,6 +91,7 @@ async def questionnaire_handler(
                     asyncio.create_task(_run_scoring_async())
 
             # Bỏ qua bước "còn attribute nào không" — đi thẳng vào search
+            push("Đang xây dựng từ khóa tìm kiếm...", 42)
             final_search_keyword, min_price_filter, max_price_filter = build_search_keyword_from_answers(session_data)
             user_message = _get_user_message_from_state(session_data)
 
