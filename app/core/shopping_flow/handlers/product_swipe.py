@@ -401,16 +401,10 @@ async def adk_product_swipe_node(state: ShoppingState):
 
             full_summary_text = ""
             async for chunk in final_chunks:
-                if isinstance(chunk, A2UIChunk):
-                    a2ui_payload = chunk.a2ui or {}
-                    if a2ui_payload.get("type") == "a2ui_final_summary":
-                        # Serialize dict → JSON string để lưu chat_history
-                        summary_data = a2ui_payload.get("data", {})
-                        full_summary_text = json.dumps(summary_data, ensure_ascii=False)
-                elif isinstance(chunk, MessageChunk):
-                    # Fallback error message vẫn cộng dồn bình thường
+                # ĐƠN GIẢN HÓA: giống code cũ hoàn toàn
+                if isinstance(chunk, MessageChunk):
                     full_summary_text += chunk.content
-                yield chunk
+                yield chunk  # yield tất cả, không filter
 
             # Lưu toàn bộ báo cáo AI vào lịch sử
             if "chat_history" not in state:
