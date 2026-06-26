@@ -1,9 +1,9 @@
 from google.adk.agents.callback_context import CallbackContext
 from google.adk.tools import FunctionTool
-from app.tools.gg_translate_tool import get_bilingual_and_correct
-from app.tools.query_category_classifier_tool import classify_keyword_topk
-from app.core.shopping_flow.phase_utils import get_child_categories, search_and_prepare_stream
-from app.core.shopping_flow.progress_queue import push
+from app.ml_services.google_translate import get_bilingual_and_correct
+from app.ml_services.query_category_classifier import classify_keyword_topk
+from app.shopping_flow.phase_utils import get_child_categories, search_and_prepare_stream
+from app.shopping_flow.progress_queue import push
 
 
 # ==========================================

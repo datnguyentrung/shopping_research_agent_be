@@ -8,14 +8,14 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.ui_chunks import A2UIChunk
+from app.schemas.ui_chunks import A2UIChunk
 from app.repositories.user_style_repository import UserStyleRepository
 from app.services.graph.graph_tracking_service import GraphTrackingService
-from app.services.lite_llm.generate_optimized_search_query_service import analyze_and_formulate_query
-from app.services.search_service import run_parallel_searches
-from app.services.reranker_service import rank_products_with_llm_stream
-from app.schema.product_schemas import CapturedData
-from app.schema.recommendation_schemas import (
+from app.services.llm.generate_optimized_search_query_service import analyze_and_formulate_query
+from app.services.search.search_service import run_parallel_searches
+from app.services.search.reranker_service import rank_products_with_llm_stream
+from app.schemas.product_schemas import CapturedData
+from app.schemas.recommendation_schemas import (
     PersonalizedRecommendationResponse,
     ProductCategory, PersonalizedRecommendationResult,
 )

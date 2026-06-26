@@ -6,13 +6,13 @@ from typing import Any
 from google.adk.agents.callback_context import CallbackContext
 from google.adk.tools import FunctionTool
 
-from app.core.shopping_flow.phase_utils import (
+from app.shopping_flow.phase_utils import (
     build_attribute_questions,
     get_child_categories,
     search_and_prepare_stream,
 )
-from app.core.shopping_flow.progress_queue import push
-from app.memory.adk_state import ShoppingState
+from app.shopping_flow.progress_queue import push
+from app.agents.state import ShoppingState
 
 
 def _build_search_keyword_from_session(state: ShoppingState, extra_terms: list[str] | None = None) -> str:

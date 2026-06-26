@@ -1,7 +1,7 @@
 from typing import TypedDict, Optional, Any, Dict, List
 from uuid import UUID
 
-from app.schema.product_schemas import CapturedData
+from app.schemas.product_schemas import CapturedData
 
 
 class ShoppingState(TypedDict, total=False):

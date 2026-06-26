@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.security import get_db_session
 from app.entities.virtual_try_on import VirtualTryOnStatus
 from app.repositories.virtual_try_on_repository import VirtualTryOnRepository
-from app.schema.virtual_schemas import VirtualTryOnSchema
+from app.schemas.virtual_schemas import VirtualTryOnSchema
 from app.services import redis_service
 from app.services.virtual_try_on.vto_service import run_vto_background_task
 from app.utils.download_image_from_url import download_image_from_url

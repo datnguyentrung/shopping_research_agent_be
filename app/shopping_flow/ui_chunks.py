@@ -1,7 +1,7 @@
 from typing import Union
 
-from app.schema.product_schemas import CapturedData
-from app.models.ui_chunks import A2UIChunk
+from app.schemas.product_schemas import CapturedData
+from app.schemas.ui_chunks import A2UIChunk
 
 def build_interactive_product_chunk(product_data: Union[dict, CapturedData]) -> A2UIChunk:
     """Normalize product shape and emit card payload for swipe UI."""

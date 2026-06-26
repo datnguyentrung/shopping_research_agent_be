@@ -27,7 +27,7 @@ except ImportError:
 
 # Import config loader (Issue 4: Externalize dictionaries)
 try:
-    from app.utils.training_model.config_loader import (
+    from ml_pipeline.config_loader import (
         load_synonyms,
         load_pipeline_config,
         load_stop_words,
@@ -414,8 +414,8 @@ def match_by_text_scored(full_text, kp, cat_dict, min_score=2.0):
 # 6. DATA AUGMENTATION (Issue 2: Improved Augmentor)
 # ─────────────────────────────────────────────
 try:
-    from app.utils.training_model.augmentor import TextAugmentor
-    from app.utils.training_model.config_loader import load_word_synonyms
+    from ml_pipeline.augmentor import TextAugmentor
+    from ml_pipeline.config_loader import load_word_synonyms
 
     _word_syns = load_word_synonyms()
     _aug_config = pipeline_config.get("augmentation", {}) if _CONFIG_LOADED else {}

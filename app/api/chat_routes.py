@@ -13,12 +13,12 @@ from app.core.artifacts import artifact_service
 from app.core.security import get_current_user_optional
 from app.agents.adk_orchestrator import shopping_orchestrator, create_orchestrator_agent
 from app.core.llm_models import MODELS_TO_TRY
-from app.memory.session_store import session_service
-from app.models.ui_chunks import ChatRequest, ErrorChunk, DoneChunk
+from app.agents.session_store import session_service
+from app.schemas.ui_chunks import ChatRequest, ErrorChunk, DoneChunk
 from app.utils.fallback_service import _is_retryable_error
-from app.core.shopping_flow.ui_chunks import build_interactive_product_chunk
-from app.core.shopping_flow.handlers.product_swipe import adk_product_swipe_node
-from app.core.shopping_flow.progress_queue import bind_queue
+from app.shopping_flow.ui_chunks import build_interactive_product_chunk
+from app.shopping_flow.handlers.product_swipe import adk_product_swipe_node
+from app.shopping_flow.progress_queue import bind_queue
 from app.core.database import AsyncSessionLocal
 
 # Import ADK

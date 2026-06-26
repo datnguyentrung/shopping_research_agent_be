@@ -3,8 +3,8 @@ Tất cả công cụ (Tools) mà Shopping Agent sử dụng cho Tool Calling.
 """
 
 from google.genai import types
-from app.tools.gg_translate_tool import get_bilingual_and_correct
-from app.tools.query_category_classifier_tool import classify_keyword_topk
+from app.ml_services.google_translate import get_bilingual_and_correct
+from app.ml_services.query_category_classifier import classify_keyword_topk
 
 AVAILABLE_TOOLS = {
     "get_bilingual_and_correct": get_bilingual_and_correct,

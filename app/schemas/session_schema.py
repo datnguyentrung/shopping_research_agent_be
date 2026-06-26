@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Any, Optional
 from uuid import UUID
 
-from app.schema.product_schemas import CapturedData
+from app.schemas.product_schemas import CapturedData
 
 
 class Time(BaseModel):

@@ -20,7 +20,7 @@ from app.services import redis_service
 from app.services.graph.graph_analytics_service import GraphAnalyticsService
 
 # Import hàm khởi tạo model (điều chỉnh đường dẫn import cho khớp với project của bạn)
-from app.tools.query_category_classifier_tool import init_classifier_model
+from app.ml_services.query_category_classifier import init_classifier_model
 
 # Configure logging
 logging.basicConfig(

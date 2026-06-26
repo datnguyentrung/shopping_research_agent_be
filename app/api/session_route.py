@@ -7,9 +7,9 @@ from uuid import UUID
 
 # Import 2 hàm xịn bạn vừa viết
 from app.core.security import get_db_session, get_current_user_optional
-from app.memory.session_store import session_service
-from app.schema.page_schema import PageResponse
-from app.schema.session_schema import SessionResponse
+from app.agents.session_store import session_service
+from app.schemas.page_schema import PageResponse
+from app.schemas.session_schema import SessionResponse
 
 router = APIRouter(prefix="/sessions", tags=["session"])
 

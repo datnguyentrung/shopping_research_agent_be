@@ -16,7 +16,7 @@ from app.services.virtual_try_on.vto_ws_manager import vto_ws_manager
 from app.core.config import settings
 
 from app.core.artifacts import artifact_service
-from app.services.lite_llm.garment_analyzer_service import generate_dynamic_garment_des
+from app.services.llm.garment_analyzer_service import generate_dynamic_garment_des
 
 logger = logging.getLogger(__name__)
 

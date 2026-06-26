@@ -2,16 +2,16 @@
 import asyncio
 import random
 
-from app.core.shopping_flow.product_filters import apply_product_filters
-from app.memory.adk_state import ShoppingState
-from app.models.ui_chunks import MessageChunk
+from app.shopping_flow.product_filters import apply_product_filters
+from app.agents.state import ShoppingState
+from app.schemas.ui_chunks import MessageChunk
 from app.repositories.category_attribute_repository import CategoryAttributeRepository
 from app.repositories.category_repository import CategoryRepository
 from app.core.database import AsyncSessionLocal
-from app.services.reranker_service import rank_products_with_llm_stream
-from app.services.search_service import run_parallel_searches
+from app.services.search.reranker_service import rank_products_with_llm_stream
+from app.services.search.search_service import run_parallel_searches
 from app.utils.trace_log import trace_print
-from app.core.shopping_flow.progress_queue import push
+from app.shopping_flow.progress_queue import push
 
 
 async def stream_static_message(text: str, chunk_size: int = 3, delay: float = 0.03):
@@ -141,7 +141,7 @@ def build_search_keyword_from_answers(session: ShoppingState, answers: list | No
     - keyword = vi_keyword + các option KHÔNG phải giá
     - min/max price từ các option là giá tiền
     """
-    from app.core.shopping_flow.product_filters import parse_budget_bounds
+    from app.shopping_flow.product_filters import parse_budget_bounds
 
     base = (session.get("vi_keyword") or session.get("original_keyword") or "").strip()
     answers = answers or session.get("answers", [])

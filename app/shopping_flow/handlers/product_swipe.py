@@ -11,11 +11,11 @@ from app.core.database import AsyncSessionLocal
 from app.services.graph.graph_tracking_service import GraphTrackingService
 from app.services.style_scoring_service import StyleScoringService
 
-from app.core.shopping_flow.ui_chunks import build_interactive_product_chunk
-from app.core.shopping_flow.final_summary import generate_final_summary_with_llm
-from app.memory.adk_state import ShoppingState
-from app.models.ui_chunks import A2UIChunk, MessageChunk
-from app.services.lite_llm.analyze_dislike_reason_service import analyze_dislike_reason
+from app.shopping_flow.ui_chunks import build_interactive_product_chunk
+from app.shopping_flow.final_summary import generate_final_summary_with_llm
+from app.agents.state import ShoppingState
+from app.schemas.ui_chunks import A2UIChunk, MessageChunk
+from app.services.llm.analyze_dislike_reason_service import analyze_dislike_reason
 
 logger = logging.getLogger(__name__)
 
@@ -305,7 +305,7 @@ async def adk_product_swipe_node(state: ShoppingState):
                             new_keyword = _build_new_keyword(state, preferred_keywords)
                             state["vi_keyword"] = new_keyword
 
-                            from app.core.shopping_flow.phase_utils import search_and_prepare_stream
+                            from app.shopping_flow.phase_utils import search_and_prepare_stream
 
                             # ── 38% ── Gọi API song song với từ khóa mới
                             yield A2UIChunk(a2ui={"type": "a2ui_processing_status",

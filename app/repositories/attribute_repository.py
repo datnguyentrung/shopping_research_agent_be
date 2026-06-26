@@ -5,7 +5,7 @@ from typing import Iterable, Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.attribute import Attribute
+from app.entities.attribute import Attribute
 from .base import BaseRepository
 
 

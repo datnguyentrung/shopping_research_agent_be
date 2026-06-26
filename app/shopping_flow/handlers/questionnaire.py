@@ -6,9 +6,9 @@ from typing import Any
 from google.adk.agents.callback_context import CallbackContext
 from google.adk.tools import FunctionTool
 
-from app.core.shopping_flow.phase_utils import search_and_prepare_stream, build_search_keyword_from_answers
-from app.core.shopping_flow.progress_queue import push
-from app.memory.adk_state import ShoppingState
+from app.shopping_flow.phase_utils import search_and_prepare_stream, build_search_keyword_from_answers
+from app.shopping_flow.progress_queue import push
+from app.agents.state import ShoppingState
 from app.core.database import AsyncSessionLocal
 from app.services.graph.graph_tracking_service import GraphTrackingService
 from app.services.style_scoring_service import StyleScoringService

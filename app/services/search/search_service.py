@@ -2,12 +2,12 @@
 # app/services/search_service.py
 import asyncio
 
-from app.services.serper_search import serper_search
-from app.services.vertex_search import vertex_search
+from app.services.search.serper_search import serper_search
+from app.services.search.vertex_search import vertex_search
 from app.utils.trace_log import trace_plain, trace_print
 
-from app.schema.product_schemas import CapturedData
-from app.models.ui_chunks import SearchRequest
+from app.schemas.product_schemas import CapturedData
+from app.schemas.ui_chunks import SearchRequest
 
 
 # Import các hàm bạn đã có: vertex_search (Vertex), classify_keyword_topk, serper_search...

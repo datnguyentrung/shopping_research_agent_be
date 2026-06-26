@@ -8,8 +8,8 @@ from google.cloud import discoveryengine
 import asyncio
 
 from app.core.config import settings
-from app.schema.product_schemas import CapturedData
-from app.models.ui_chunks import SearchRequest
+from app.schemas.product_schemas import CapturedData
+from app.schemas.ui_chunks import SearchRequest
 
 
 # Thêm hàm helper này để đệ quy gỡ toàn bộ Google Protobuf objects thành cấu trúc Python chuẩn

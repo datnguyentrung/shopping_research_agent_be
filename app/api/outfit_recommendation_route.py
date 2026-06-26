@@ -8,7 +8,7 @@ from sse_starlette import EventSourceResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import get_db_session, get_current_user_optional
-from app.models.ui_chunks import A2UIChunk, MessageChunk, DoneChunk, ErrorChunk
+from app.schemas.ui_chunks import A2UIChunk, MessageChunk, DoneChunk, ErrorChunk
 from app.services.virtual_try_on.personalized_recommendation_service import (
     get_personalized_outfit_recommendations_stream,
 )

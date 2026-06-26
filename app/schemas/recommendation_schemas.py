@@ -3,7 +3,7 @@ from typing import List
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
-from app.schema.product_schemas import CapturedData
+from app.schemas.product_schemas import CapturedData
 
 
 class ProductCategory(str, Enum):

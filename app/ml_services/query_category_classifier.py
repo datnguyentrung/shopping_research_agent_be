@@ -115,7 +115,7 @@ def classify_keyword_topk_hybrid(text: str, k: int = 3, confidence_threshold: fl
     # Slow path: LLM fallback
     print(f"⚠️ RoBERTa low confidence ({roberta_results[0]['score']:.2%}). Triggering LLM fallback...")
     try:
-        from app.utils.training_model.llm_fallback_classifier import LLMFallbackClassifier
+        from ml_pipeline.llm_fallback_classifier import LLMFallbackClassifier
 
         llm = LLMFallbackClassifier(batch_size=1, score_threshold=0.5)
 
@@ -128,7 +128,7 @@ def classify_keyword_topk_hybrid(text: str, k: int = 3, confidence_threshold: fl
         )
         cat_tree = {}
         if os.path.exists(category_csv):
-            from app.utils.training_model.augment_with_gemini import load_category_tree_for_augment
+            from ml_pipeline.augment_with_gemini import load_category_tree_for_augment
             cat_tree = load_category_tree_for_augment(category_csv)
 
         results = llm.classify_batch(

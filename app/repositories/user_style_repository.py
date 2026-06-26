@@ -8,9 +8,9 @@ from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.dialects.postgresql import insert
 
-from app.schema.product_schemas import RecommendRequest, CapturedData
-from app.services.search_service import run_parallel_searches  # tránh circular
-from app.services.reranker_service import rank_products_with_llm_stream
+from app.schemas.product_schemas import RecommendRequest, CapturedData
+from app.services.search.search_service import run_parallel_searches  # tránh circular
+from app.services.search.reranker_service import rank_products_with_llm_stream
 
 
 class UserStyleRepository(BaseRepository[UserStyle]):

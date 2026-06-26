@@ -1,12 +1,12 @@
 from google.adk.agents import LlmAgent
 
-from app.core.shopping_flow.handlers.category_drilldown import category_drilldown_handler
-from app.core.shopping_flow.handlers.product_swipe import handle_product_swipe_action
-from app.core.shopping_flow.handlers.questionnaire import questionnaire_handler
+from app.shopping_flow.handlers.category_drilldown import category_drilldown_handler
+from app.shopping_flow.handlers.product_swipe import handle_product_swipe_action
+from app.shopping_flow.handlers.questionnaire import questionnaire_handler
 from app.utils.trace_log import before_tool_callback
 
 # Import toàn bộ 4 công cụ (FunctionTools) sạch sẽ anh em mình đã refactor
-from app.core.shopping_flow.handlers.initial import (
+from app.shopping_flow.handlers.initial import (
     analyze_and_categorize_request,
     search_and_rank_products
 )

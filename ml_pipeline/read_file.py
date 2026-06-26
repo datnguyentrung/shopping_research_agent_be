@@ -7,7 +7,7 @@ import networkx as nx
 import matplotlib.pyplot as plt
 import io
 
-from app.utils.training_model.check_training_data import CLEANNED_TRAINING_DATA_PATH
+from ml_pipeline.check_training_data import CLEANNED_TRAINING_DATA_PATH
 
 # Xác định đường dẫn tuyệt đối tới file training_data.csv trong thư mục data
 CATEGORY_PATH = r'D:\Thuc_tap_MB\Shopping_Research_Agent_V1_3\data\category.csv'

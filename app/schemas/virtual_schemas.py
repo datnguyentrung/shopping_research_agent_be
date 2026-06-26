@@ -4,7 +4,7 @@ from pydantic import ConfigDict
 from pydantic.alias_generators import to_camel
 
 from app.entities.virtual_try_on import VirtualTryOnStatus
-from app.schema.session_schema import Time
+from app.schemas.session_schema import Time
 
 
 class VirtualTryOnSchema(Time):
