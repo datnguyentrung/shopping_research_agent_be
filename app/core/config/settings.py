@@ -1,7 +1,7 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import Optional
 
-ENV_FILE = r'D:\Thuc_tap_MB\Shopping_Research_Agent_V1_3\.env'
+ENV_FILE = r'D:\Thuc_tap_MB\Shopping_Research_Agent\shopping_research_agent_be\.env'
 
 
 class Settings(BaseSettings):

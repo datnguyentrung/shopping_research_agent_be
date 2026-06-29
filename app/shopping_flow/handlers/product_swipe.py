@@ -10,6 +10,7 @@ from google.adk.tools import FunctionTool
 from app.core.database import AsyncSessionLocal
 from app.services.graph.graph_tracking_service import GraphTrackingService
 from app.services.style_scoring_service import StyleScoringService
+from app.services import redis_service
 
 from app.shopping_flow.ui_chunks import build_interactive_product_chunk
 from app.shopping_flow.final_summary import generate_final_summary_with_llm
@@ -106,10 +107,10 @@ async def adk_product_swipe_node(state: ShoppingState):
     # THÊM 4 DÒNG NÀY Ở ĐÂY: Khởi tạo các mảng bổ trợ nếu chưa có
     if "whitelist" not in state: state["whitelist"] = []
     if "blacklist" not in state: state["blacklist"] = []
-    if "pending_products" not in state: state["pending_products"] = []
+    if "pending_product_ids" not in state: state["pending_product_ids"] = []
     if "preferred_keywords" not in state: state["preferred_keywords"] = []
 
-    logger.info(f"[SWIPE-NODE] Arrays init | whitelist={len(state['whitelist'])}, blacklist={len(state['blacklist'])}, pending={len(state['pending_products'])}, preferred_kw={state.get('preferred_keywords')}")
+    logger.info(f"[SWIPE-NODE] Arrays init | whitelist={len(state['whitelist'])}, blacklist={len(state['blacklist'])}, pending={len(state['pending_product_ids'])}, preferred_kw={state.get('preferred_keywords')}")
 
     try:
         if isinstance(data, dict):
@@ -123,20 +124,11 @@ async def adk_product_swipe_node(state: ShoppingState):
 
             if not target_product and ("productId" in data or "product_id" in data):
                 pid = str(data.get("productId") or data.get("product_id"))
-                raw_list = state.get("raw_products", [])
-                for rp in raw_list:
-                    p_dict = rp.model_dump(by_alias=False) if hasattr(rp, "model_dump") else rp
-                    if str(p_dict.get("product_id")) == pid:
-                        target_product = p_dict
-                        break
+                target_product = await redis_service.get_cached_product(session_id, pid) or {}
 
             if pid_from_fe:
-                clean_pending = []
-                for p in state.get("pending_products", []):
-                    p_dict = p.model_dump(by_alias=False) if hasattr(p, "model_dump") else p
-                    if str(p_dict.get("product_id") or p_dict.get("productId")) != pid_from_fe:
-                        clean_pending.append(p)
-                state["pending_products"] = clean_pending
+                clean_pending = [pid for pid in state.get("pending_product_ids", []) if pid != pid_from_fe]
+                state["pending_product_ids"] = clean_pending
 
             product_name = target_product.get("name", "") if isinstance(target_product, dict) else getattr(
                 target_product, "name", "")
@@ -144,7 +136,10 @@ async def adk_product_swipe_node(state: ShoppingState):
 
             if decision == "like":
                 logger.info(f"[SWIPE-NODE] LIKE branch | product_name={product_name[:60]}")
-                state["whitelist"].append(_normalize_to_snake_case(data))
+                # Chỉ lưu product_id (string) vào whitelist, giảm size state
+                like_pid = str(data.get("productId") or data.get("product_id") or "")
+                if like_pid and like_pid not in state["whitelist"]:
+                    state["whitelist"].append(like_pid)
 
                 # ── [NEW] ĐIỂM CỘNG (+1.0) KHI KHÁCH LIKE ──
                 if user_id and product_name:
@@ -174,7 +169,10 @@ async def adk_product_swipe_node(state: ShoppingState):
                 )
             elif decision == "dislike":
                 logger.info(f"[SWIPE-NODE] DISLIKE branch | reason={data.get('reason', 'N/A')}, product_name={product_name[:60]}")
-                state["blacklist"].append(_normalize_to_snake_case(data))
+                # Chỉ lưu product_id (string) vào blacklist
+                dislike_pid = str(data.get("productId") or data.get("product_id") or "")
+                if dislike_pid and dislike_pid not in state["blacklist"]:
+                    state["blacklist"].append(dislike_pid)
                 reason = data.get("reason", "")
                 # rejected_product = data.get("product", {})
 
@@ -195,8 +193,8 @@ async def adk_product_swipe_node(state: ShoppingState):
 
                     asyncio.create_task(_run_dislike_scoring())
 
-                if reason and state.get("pending_products"):
-                    original_count = len(state["pending_products"])
+                if reason and state.get("pending_product_ids"):
+                    original_count = len(state["pending_product_ids"])
 
                     # ── 3% ── Ghi nhận lý do từ chối
                     yield A2UIChunk(
@@ -223,10 +221,17 @@ async def adk_product_swipe_node(state: ShoppingState):
                             }
                         )
                         current_price = float(target_product.get("price_current", 0)) if target_product else 0
-                        for p in state["pending_products"]:
-                            p_dict = p.model_dump(by_alias=False) if hasattr(p, "model_dump") else p
+                        # Lấy batch chi tiết từ Redis để filter
+                        all_pending = state.get("pending_product_ids", [])
+                        all_pending_data = await redis_service.get_cached_products_batch(session_id, all_pending)
+                        filtered_ids = []
+                        for pid, p_dict in zip(all_pending, all_pending_data):
+                            if p_dict is None:
+                                filtered_ids.append(pid)
+                                continue
                             if current_price == 0 or float(p_dict.get("price_current", 0)) <= (current_price * 1.1):
-                                filtered_products.append(p)
+                                filtered_ids.append(pid)
+                        filtered_products = filtered_ids
 
                     elif reason == "Thương hiệu":
                         # ── 8% ── Lọc thương hiệu
@@ -240,10 +245,16 @@ async def adk_product_swipe_node(state: ShoppingState):
                             }
                         )
                         bad_brand = target_product.get("brand", "").lower() if target_product else ""
-                        for p in state["pending_products"]:
-                            p_dict = p.model_dump(by_alias=False) if hasattr(p, "model_dump") else p
+                        all_pending = state.get("pending_product_ids", [])
+                        all_pending_data = await redis_service.get_cached_products_batch(session_id, all_pending)
+                        filtered_ids = []
+                        for pid, p_dict in zip(all_pending, all_pending_data):
+                            if p_dict is None:
+                                filtered_ids.append(pid)
+                                continue
                             if not bad_brand or p_dict.get("brand", "").lower() != bad_brand:
-                                filtered_products.append(p)
+                                filtered_ids.append(pid)
+                        filtered_products = filtered_ids
 
                     elif reason == "Khác" or reason not in ["Không hợp phong cách", "Tính năng"]:
                         # ── 6% ── Chuẩn bị phân tích lý do
@@ -287,12 +298,18 @@ async def adk_product_swipe_node(state: ShoppingState):
                             }
                         )
 
-                        for p in state["pending_products"]:
-                            p_dict = p.model_dump(by_alias=False) if hasattr(p, "model_dump") else p
+                        all_pending = state.get("pending_product_ids", [])
+                        all_pending_data = await redis_service.get_cached_products_batch(session_id, all_pending)
+                        filtered_ids = []
+                        for pid, p_dict in zip(all_pending, all_pending_data):
+                            if p_dict is None:
+                                filtered_ids.append(pid)
+                                continue
                             p_text = f"{p_dict.get('name', '')}".lower()
                             is_banned = any(kw.lower() in p_text for kw in banned_keywords if kw.strip())
                             if not is_banned:
-                                filtered_products.append(p)
+                                filtered_ids.append(pid)
+                        filtered_products = filtered_ids
 
                         needs_research = _keywords_change_context(preferred_keywords, state)
                         if needs_research and preferred_keywords:
@@ -313,31 +330,30 @@ async def adk_product_swipe_node(state: ShoppingState):
                                                       "statusText": f"🔍 Lục lọi kho hàng với tiêu chí mới: '{new_keyword}'...",
                                                       "progressPercent": 38}})
 
-                            new_raw, new_ranked_stream = await search_and_prepare_stream(
+                            new_product_ids, new_products = await search_and_prepare_stream(
                                 final_search_keyword=new_keyword,
                                 user_message=new_keyword,
                                 answers=state.get("answers", []),
                                 trace_id=session_id,
+                                session_id=session_id,
                             )
-                            state["raw_products"] = new_raw
+                            state["raw_product_ids"] = new_product_ids
 
-                            interacted_ids = {
-                                str(item.get("product_id") or item.get("productId"))
-                                for item in state.get("whitelist", []) + state.get("blacklist", [])
-                            }
+                            interacted_ids = set(state.get("whitelist", []) + state.get("blacklist", []))
 
                             # ── 52% ── Bắt đầu xếp hạng
                             yield A2UIChunk(a2ui={"type": "a2ui_processing_status",
                                                   "data": {"statusText": "⭐ AI đang chấm điểm ứng viên mới...",
                                                            "progressPercent": 52}})
 
-                            new_pending = []
+                            new_pending_ids = []
                             prod_count = 0
-                            async for prod in new_ranked_stream:
+                            for prod in new_products:
                                 prod_count += 1
                                 p_dict = prod.model_dump(by_alias=False) if hasattr(prod, "model_dump") else prod
-                                if str(p_dict.get("product_id")) not in interacted_ids:
-                                    new_pending.append(prod)
+                                pid = str(p_dict.get("product_id") or p_dict.get("productId", ""))
+                                if pid not in interacted_ids:
+                                    new_pending_ids.append(pid)
                                 # Dynamic progress
                                 if prod_count % 3 == 0:
                                     progress = min(78, 52 + (prod_count // 3))
@@ -346,21 +362,21 @@ async def adk_product_swipe_node(state: ShoppingState):
                                                               "statusText": f"📦 Đã sắp xếp {prod_count} sản phẩm...",
                                                               "progressPercent": progress}})
 
-                            state["pending_products"] = new_pending
-                            filtered_products = new_pending
+                            state["pending_product_ids"] = new_pending_ids
+                            filtered_products = new_pending_ids
 
                             # ── 88% ── Hoàn tất re-search
                             yield A2UIChunk(a2ui={"type": "a2ui_processing_status",
                                                   "data": {"statusText": "✅ Cập nhật danh sách thành công!",
                                                            "progressPercent": 88}})
                     else:
-                        filtered_products = state["pending_products"]
+                        filtered_products = state.get("pending_product_ids", [])
 
-                    if not filtered_products and state.get("pending_products"):
-                        filtered_products = state["pending_products"]
+                    if not filtered_products and state.get("pending_product_ids"):
+                        filtered_products = state.get("pending_product_ids", [])
 
                     if filtered_products:
-                        state["pending_products"] = filtered_products
+                        state["pending_product_ids"] = filtered_products
 
                     if len(filtered_products) < original_count:
                         dropped = original_count - len(filtered_products)
@@ -381,11 +397,11 @@ async def adk_product_swipe_node(state: ShoppingState):
 
         total_swipes = len(state.get("whitelist", [])) + len(state.get("blacklist", []))
 
-        logger.info(f"[SWIPE-NODE] Exit check | whitelist={len(state.get('whitelist',[]))}, blacklist={len(state.get('blacklist',[]))}, total_swipes={total_swipes}, pending={len(state.get('pending_products',[]))}")
-        logger.info(f"[SWIPE-NODE] Condition: >=5 like? {len(state.get('whitelist',[]))>=5}, >=5 total? {total_swipes>=5}, <1 pending? {len(state.get('pending_products',[]))<1}")
+        logger.info(f"[SWIPE-NODE] Exit check | whitelist={len(state.get('whitelist',[]))}, blacklist={len(state.get('blacklist',[]))}, total_swipes={total_swipes}, pending={len(state.get('pending_product_ids',[]))}")
+        logger.info(f"[SWIPE-NODE] Condition: >=5 like? {len(state.get('whitelist',[]))>=5}, >=5 total? {total_swipes>=5}, <1 pending? {len(state.get('pending_product_ids',[]))<1}")
 
         # Kiểm tra điều kiện kết thúc vòng Swipe
-        if len(state["whitelist"]) >= 5 or total_swipes >= 5 or len(state["pending_products"]) < 1:
+        if len(state["whitelist"]) >= 5 or total_swipes >= 5 or len(state["pending_product_ids"]) < 1:
             if not state["whitelist"]:
                 logger.info(f"[SWIPE-NODE] → DONE (no whitelist). Ending swipe.")
                 yield MessageChunk(
@@ -419,12 +435,15 @@ async def adk_product_swipe_node(state: ShoppingState):
                                   "data": {"statusText": "🔍 AI đang phân tích đối chiếu các mẫu...",
                                            "progressPercent": 62}})
 
+            # Fetch chi tiết whitelist từ Redis cho final summary
+            whitelist_ids = state.get("whitelist", [])
+            whitelist_products = await redis_service.get_cached_products_batch(session_id, whitelist_ids)
+
             final_chunks = generate_final_summary_with_llm(
-                whitelist=state["whitelist"],
-                all_products=state.get("raw_products", []),
+                whitelist=whitelist_products,
                 original_keyword=state.get("vi_keyword", ""),
-                pending_products=state.get("pending_products", []),
-                blacklist=state["blacklist"],
+                pending_product_ids=state.get("pending_product_ids", []),
+                session_id=session_id,
                 progress_offset=62,
             )
 
@@ -463,10 +482,16 @@ async def adk_product_swipe_node(state: ShoppingState):
             return
 
         # Nếu chưa đủ điều kiện, đẩy sản phẩm tiếp theo lên UI
-        if state["pending_products"]:
-            next_prod = state["pending_products"].pop(0)
-            prod_name = getattr(next_prod, "name", str(next_prod)[:60])
-            logger.info(f"[SWIPE-NODE] → Show next product | remaining_pending={len(state['pending_products'])}, name={prod_name}")
+        if state["pending_product_ids"]:
+            next_pid = state["pending_product_ids"].pop(0)
+            # Lấy chi tiết từ Redis cache
+            next_prod = await redis_service.get_cached_product(session_id, next_pid)
+            if not next_prod:
+                logger.error(f"[SWIPE-NODE] MISS: product {next_pid} not found in Redis cache!")
+                yield {"state_update": state}
+                return
+            prod_name = next_prod.get("name", "")
+            logger.info(f"[SWIPE-NODE] → Show next product | remaining_pending={len(state['pending_product_ids'])}, name={prod_name}")
             # ── 1% ── Hiển thị sản phẩm tiếp theo
             yield A2UIChunk(
                 a2ui={
@@ -485,7 +510,7 @@ async def adk_product_swipe_node(state: ShoppingState):
         yield MessageChunk(content="Đã có lỗi xảy ra trong quá trình lọc sản phẩm.")
         state["phase"] = "ERROR"
 
-    logger.info(f"[SWIPE-NODE] FINAL yield state_update | phase={state.get('phase')}, pending={len(state.get('pending_products',[]))}, whitelist={len(state.get('whitelist',[]))}")
+    logger.info(f"[SWIPE-NODE] FINAL yield state_update | phase={state.get('phase')}, pending={len(state.get('pending_product_ids',[]))}, whitelist={len(state.get('whitelist',[]))}")
     yield {"state_update": state}
 
 
@@ -512,19 +537,25 @@ async def handle_product_swipe_action(
     session_obj = getattr(context, "session", None)
     session_id = getattr(session_obj, "id", "unknown") if session_obj else "unknown"
 
+    # Chặn LLM gọi thừa: kết quả swipe là data cứng cho UI
+    if context and hasattr(context, "actions"):
+        context.actions.skip_summarization = True
+
     user_id = session_data.get("user_id")
     product_name = target_product.get("name", "")
 
     # Khởi tạo các mảng bổ trợ trong session nếu chưa có
     if "whitelist" not in session_data: session_data["whitelist"] = []
     if "blacklist" not in session_data: session_data["blacklist"] = []
-    if "pending_products" not in session_data: session_data["pending_products"] = []
+    if "pending_product_ids" not in session_data: session_data["pending_product_ids"] = []
     if "preferred_keywords" not in session_data: session_data["preferred_keywords"] = []
 
     try:
         # ── XỬ LÝ KHI USER LIKE ──
         if decision == "like":
-            session_data["whitelist"].append(_normalize_to_snake_case(target_product))
+            like_pid = str(target_product.get("productId") or target_product.get("product_id") or "")
+            if like_pid and like_pid not in session_data["whitelist"]:
+                session_data["whitelist"].append(like_pid)
 
             if user_id and product_name:
                 async def _run_like_scoring():
@@ -545,7 +576,9 @@ async def handle_product_swipe_action(
 
         # ── XỬ LÝ KHI USER DISLIKE ──
         elif decision == "dislike":
-            session_data["blacklist"].append(_normalize_to_snake_case(target_product))
+            dislike_pid = str(target_product.get("productId") or target_product.get("product_id") or "")
+            if dislike_pid and dislike_pid not in session_data["blacklist"]:
+                session_data["blacklist"].append(dislike_pid)
 
             if user_id and product_name and reason:
                 async def _run_dislike_scoring():
@@ -556,24 +589,30 @@ async def handle_product_swipe_action(
                     GraphTrackingService.log_swipe_action(user_id=user_id, product_name=product_name, action="dislike", reason=reason)
                 asyncio.create_task(_run_dislike_scoring())
 
-            filtered_products = []
-            pending_products = session_data.get("pending_products", [])
+            filtered_ids = []
+            pending_ids = session_data.get("pending_product_ids", [])
+            # Lấy batch chi tiết từ Redis để filter (giống fast-path)
+            pending_batch = await redis_service.get_cached_products_batch(session_id, pending_ids)
 
             if reason == "Giá quá cao":
                 current_price = float(target_product.get("price_current", 0))
-                for p in pending_products:
-                    p_dict = p.model_dump(by_alias=False) if hasattr(p, "model_dump") else p
+                for pid, p_dict in zip(pending_ids, pending_batch):
+                    if p_dict is None:
+                        filtered_ids.append(pid)
+                        continue
                     if current_price == 0 or float(p_dict.get("price_current", 0)) <= (current_price * 1.1):
-                        filtered_products.append(p)
-                session_data["pending_products"] = filtered_products
+                        filtered_ids.append(pid)
+                session_data["pending_product_ids"] = filtered_ids
 
             elif reason == "Thương hiệu":
-                bad_brand = target_product.get("brand", "").lower()
-                for p in pending_products:
-                    p_dict = p.model_dump(by_alias=False) if hasattr(p, "model_dump") else p
+                bad_brand = target_product.get("brand", "").lower() if target_product else ""
+                for pid, p_dict in zip(pending_ids, pending_batch):
+                    if p_dict is None:
+                        filtered_ids.append(pid)
+                        continue
                     if not bad_brand or p_dict.get("brand", "").lower() != bad_brand:
-                        filtered_products.append(p)
-                session_data["pending_products"] = filtered_products
+                        filtered_ids.append(pid)
+                session_data["pending_product_ids"] = filtered_ids
 
             elif reason and reason not in ["Không hợp phong cách", "Tính năng"]:
                 # Gọi LLM phân tích lý do phức tạp
@@ -584,17 +623,19 @@ async def handle_product_swipe_action(
                 session_data["preferred_keywords"].extend(preferred_keywords)
 
                 # Lọc theo từ khóa cấm
-                for p in pending_products:
-                    p_dict = p.model_dump(by_alias=False) if hasattr(p, "model_dump") else p
+                for pid, p_dict in zip(pending_ids, pending_batch):
+                    if p_dict is None:
+                        filtered_ids.append(pid)
+                        continue
                     p_text = f"{p_dict.get('name', '')}".lower()
                     if not any(kw.lower() in p_text for kw in banned_keywords if kw.strip()):
-                        filtered_products.append(p)
-                session_data["pending_products"] = filtered_products
+                        filtered_ids.append(pid)
+                session_data["pending_product_ids"] = filtered_ids
 
                 # Kiểm tra xem có cần re-search đổi ngữ cảnh không
-                base_kw = session_data.get("vi_keyword") or session_data.get("original_keyword") or ""
-                if _keywords_change_context(preferred_keywords, base_kw) and preferred_keywords:
-                    new_keyword = _build_new_keyword(base_kw, preferred_keywords)
+                needs_research = _keywords_change_context(preferred_keywords, session_data)
+                if needs_research and preferred_keywords:
+                    new_keyword = _build_new_keyword(session_data, preferred_keywords)
                     session_data["vi_keyword"] = new_keyword
 
                     # Trả tín hiệu về cho Orchestrator biết cần chạy lại flow tìm kiếm lớn
@@ -610,7 +651,7 @@ async def handle_product_swipe_action(
             return {
                 "status": "success",
                 "action_taken": "dislike_filtered",
-                "remaining_pending_count": len(session_data["pending_products"]),
+                "remaining_pending_count": len(session_data["pending_product_ids"]),
                 "check_summary_trigger": True
             }
 

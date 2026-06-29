@@ -107,6 +107,8 @@ async def category_drilldown_handler(
             }
 
             _sync_state_to_context(session_data, context)
+            if context and hasattr(context, "actions"):
+                context.actions.skip_summarization = True
             return {
                 "status": "continue_drilldown",
                 "next_question": next_question,
@@ -125,6 +127,8 @@ async def category_drilldown_handler(
             session_data["current_attribute_id"] = None         # không còn theo dõi "current" nữa
 
             _sync_state_to_context(session_data, context)
+            if context and hasattr(context, "actions"):
+                context.actions.skip_summarization = True
             return {
                 "status": "trigger_questionnaire_batch",              # status mới, khác "trigger_questionnaire"
                 "all_attributes": attributes,                  # TRẢ HẾT, FE tự lặp
@@ -136,30 +140,26 @@ async def category_drilldown_handler(
         final_search_keyword = _build_search_keyword_from_session(session_data)
         user_message = _get_user_message_from_session(session_data)
 
-        raw_products, ranked_stream = await search_and_prepare_stream(
+        product_ids, ranked_products = await search_and_prepare_stream(
             final_search_keyword=final_search_keyword,
             user_message=user_message,
             answers=[],
             min_price_filter=None,
             max_price_filter=None,
             trace_id=session_id,
+            session_id=session_id,
         )
 
-        session_data["raw_products"] = raw_products
-
-        pending_products = []
-        async for product in ranked_stream:
-            pending_products.append(product)
-
-        session_data["pending_products"] = pending_products
+        session_data["raw_product_ids"] = product_ids
+        session_data["pending_product_ids"] = list(product_ids)
 
         _sync_state_to_context(session_data, context)
-        if not pending_products:
+        if not product_ids:
             return {"status": "no_products_found", "message": "Không tìm thấy sản phẩm nào trong danh mục này."}
 
         return {
             "status": "drilldown_completed_and_searched",
-            "total_found": len(pending_products),
+            "total_found": len(product_ids),
             "message": "Hoàn tất chọn danh mục và nạp sản phẩm ứng viên thành công. TUYỆT ĐỐI KHÔNG gọi tool search_and_rank_products nữa."
         }
 

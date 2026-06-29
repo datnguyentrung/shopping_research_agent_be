@@ -12,6 +12,7 @@ from app.services.search.reranker_service import rank_products_with_llm_stream
 from app.services.search.search_service import run_parallel_searches
 from app.utils.trace_log import trace_print
 from app.shopping_flow.progress_queue import push
+from app.services import redis_service
 
 
 async def stream_static_message(text: str, chunk_size: int = 3, delay: float = 0.03):
@@ -101,7 +102,15 @@ async def search_and_prepare_stream(
         min_price_filter: int | None = None,
         max_price_filter: int | None = None,
         trace_id: str | None = None,
+        session_id: str | None = None,
 ):
+    """
+    Tìm kiếm, lọc, rerank sản phẩm.
+    Trả về (list[str], async_generator) — list[str] là product_ids,
+    generator yield từng CapturedData đã rerank.
+
+    Nếu session_id provided, cache toàn bộ products vào Redis.
+    """
     trace_key = trace_id or "no-trace"
     trace_print(
         trace_key,
@@ -126,14 +135,30 @@ async def search_and_prepare_stream(
     push(f"Đã tìm thấy {len(filtered_products)} sản phẩm, đang lọc...", 58)
     ranked_stream = rank_products_with_llm_stream(filtered_products, user_message, answers, trace_id=trace_key)
 
+    # Consume ranked stream thành list để cache vào Redis
+    ranked_products = []
+    async for prod in ranked_stream:
+        ranked_products.append(prod)
+
+    # Cache toàn bộ products vào Redis (key: products:{session_id})
+    if session_id and ranked_products:
+        await redis_service.cache_session_products(session_id, ranked_products, ttl=7200)
+
+    # Trả về product IDs cho state + list products cho caller dùng ngay
+    product_ids = []
+    for p in ranked_products:
+        p_dict = p.model_dump(by_alias=False) if hasattr(p, "model_dump") else p
+        product_ids.append(str(p_dict.get("product_id") or p_dict.get("productId", "")))
+
     trace_print(
         trace_key,
         "search_and_prepare_stream",
         "prepared",
         rawProducts=len(raw_products),
         filteredProducts=len(filtered_products),
+        cached=len(ranked_products),
     )
-    return raw_products, ranked_stream
+    return product_ids, ranked_products
 
 def build_search_keyword_from_answers(session: ShoppingState, answers: list | None = None) -> tuple[str, int | None, int | None]:
     """

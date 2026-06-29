@@ -1,8 +1,6 @@
 from typing import TypedDict, Optional, Any, Dict, List
 from uuid import UUID
 
-from app.schemas.product_schemas import CapturedData
-
 
 class ShoppingState(TypedDict, total=False):
     session_id: str
@@ -25,9 +23,9 @@ class ShoppingState(TypedDict, total=False):
     answers: List[Dict[str, Any]]
     chat_history: List[Dict[str, Any]]
 
-    # Products & Feedback
-    raw_products: List[CapturedData]
-    pending_products: List[CapturedData]
-    whitelist: List[Dict[str, Any]]
-    blacklist: List[Dict[str, Any]]
+    # Products & Feedback — chỉ lưu ID, chi tiết cache trên Redis
+    raw_product_ids: List[str]
+    pending_product_ids: List[str]
+    whitelist: List[str]       # list of product_id (liked)
+    blacklist: List[str]       # list of product_id (disliked)
     preferred_keywords: List[str]

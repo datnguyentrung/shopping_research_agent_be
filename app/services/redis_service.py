@@ -104,6 +104,79 @@ class RedisService:
         except Exception as e:
             logger.error(f"[Redis] RES - Delete Key Failed | Key: {key} | Error: {str(e)}")
 
+    # ============================
+    # PRODUCT CACHE (Cache-Aside)
+    # ============================
+    async def cache_session_products(self, session_id: str, products: list, ttl: int = 7200):
+        """
+        Cache toàn bộ sản phẩm của 1 session vào Redis Hash.
+        Key: products:{session_id}
+        Mỗi field: product_id → JSON string của sản phẩm.
+        TTL mặc định 2 giờ.
+        """
+        redis_key = f"products:{session_id}"
+        mapping = {}
+        for p in products:
+            p_dict = p.model_dump(by_alias=False) if hasattr(p, "model_dump") else p
+            pid = str(p_dict.get("product_id") or p_dict.get("productId", ""))
+            if pid:
+                mapping[pid] = json.dumps(p_dict, ensure_ascii=False, default=str)
+        try:
+            if mapping:
+                await self.client.hset(redis_key, mapping=mapping)
+                await self.client.expire(redis_key, ttl)
+            logger.info(f"[Redis] RES - Cached {len(mapping)} products | Key: {redis_key} | TTL: {ttl}s")
+        except Exception as e:
+            logger.error(f"[Redis] RES - Cache Products Failed | Key: {redis_key} | Error: {str(e)}")
+
+    async def get_cached_product(self, session_id: str, product_id: str) -> dict | None:
+        """
+        Lấy 1 sản phẩm từ Redis cache.
+        Trả về dict hoặc None.
+        """
+        redis_key = f"products:{session_id}"
+        try:
+            data = await self.client.hget(redis_key, str(product_id))
+            if data:
+                return json.loads(data)
+            return None
+        except Exception as e:
+            logger.error(f"[Redis] RES - Get Cached Product Failed | Key: {redis_key}:{product_id} | Error: {str(e)}")
+            return None
+
+    async def get_cached_products_batch(self, session_id: str, product_ids: list[str]) -> list[dict]:
+        """
+        Lấy nhiều sản phẩm cùng lúc từ Redis cache.
+        Trả về list dict theo thứ tự product_ids.
+        """
+        redis_key = f"products:{session_id}"
+        try:
+            if not product_ids:
+                return []
+            pipe = self.client.pipeline()
+            for pid in product_ids:
+                pipe.hget(redis_key, str(pid))
+            results = await pipe.execute()
+            products = []
+            for data in results:
+                if data:
+                    products.append(json.loads(data))
+                else:
+                    products.append(None)
+            return products
+        except Exception as e:
+            logger.error(f"[Redis] RES - Get Cached Products Batch Failed | Error: {str(e)}")
+            return []
+
+    async def delete_session_products(self, session_id: str):
+        """Xoá product cache của 1 session."""
+        redis_key = f"products:{session_id}"
+        try:
+            await self.client.delete(redis_key)
+            logger.info(f"[Redis] RES - Deleted Products Cache | Key: {redis_key}")
+        except Exception as e:
+            logger.error(f"[Redis] RES - Delete Products Cache Failed | Error: {str(e)}")
+
     async def init_vto_hash(self, request_id: str, ttl: int):
         """Khởi tạo request VTO dạng Hash (HSET)"""
         redis_key = f"vto:request:{request_id}"

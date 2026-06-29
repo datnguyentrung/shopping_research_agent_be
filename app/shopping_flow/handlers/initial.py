@@ -4,7 +4,9 @@ from app.ml_services.google_translate import get_bilingual_and_correct
 from app.ml_services.query_category_classifier import classify_keyword_topk
 from app.shopping_flow.phase_utils import get_child_categories, search_and_prepare_stream
 from app.shopping_flow.progress_queue import push
-
+import logging
+# Khởi tạo logger
+logger = logging.getLogger(__name__)
 
 # ==========================================
 # TOOL 1: Dành cho việc phân loại & tra cứu danh mục
@@ -18,15 +20,17 @@ async def analyze_and_categorize_request(user_message: str, context: CallbackCon
     translation = await get_bilingual_and_correct(user_message)
     vi_keyword, en_keyword = translation.get("vi"), translation.get("en")
 
+    logger.info(f"Đã dịch xong từ khóa: {vi_keyword} - {en_keyword}")
+
     push("Đang phân loại danh mục sản phẩm...", 8)
-    categories = classify_keyword_topk(en_keyword, k=1)
+    categories = await classify_keyword_topk(en_keyword, k=1)
     top_cat = categories[0] if categories else None
 
     if not top_cat or top_cat.get('score', 0) < 0.5:
         return {"status": "unclear", "vi_keyword": vi_keyword, "message": "Cần mở danh mục Thời trang chung"}
 
     push("Đã xác định danh mục, đang tra cứu chi tiết...", 14)
-    options, cat_mapping, _ = await get_child_categories(top_cat["category_id"], trace_id="adk_trace")
+    options, cat_mapping, children = await get_child_categories(top_cat["category_id"], trace_id="adk_trace")
 
     if context and getattr(context, "state", None) is not None:
         context.state["category_map"] = cat_mapping
@@ -34,6 +38,30 @@ async def analyze_and_categorize_request(user_message: str, context: CallbackCon
 
         context.state["vi_keyword"] = vi_keyword
         context.state["original_keyword"] = user_message
+
+    # Chặn LLM gọi thừa: không cần Gemini tóm tắt JSON này
+    if context and hasattr(context, "actions"):
+        context.actions.skip_summarization = True
+
+    if not children:
+        # Lấy luôn câu hỏi thuộc tính giống hệt bên drilldown
+        from app.shopping_flow.phase_utils import build_attribute_questions
+        session_id = getattr(context.session, "id", "unknown") if context and hasattr(context, "session") else "unknown"
+
+        attributes = await build_attribute_questions(top_cat["category_id"], session_id)
+
+        if attributes:
+            if context and getattr(context, "state", None) is not None:
+                context.state["attributes"] = attributes
+                context.state["current_attribute_id"] = None
+
+            return {
+                "status": "trigger_questionnaire_batch",  # FE sẽ nhận diện và vẽ câu hỏi
+                "all_attributes": attributes,
+                "total_attributes": len(attributes),
+                "category_id": top_cat["category_id"],
+                "message": "Từ khóa đã chi tiết đến danh mục lá. Trả bộ câu hỏi thuộc tính."
+            }
 
     return {
         "status": "success",
@@ -53,23 +81,26 @@ async def search_and_rank_products(keyword: str, user_message: str, context: Cal
     Công cụ tìm kiếm sản phẩm trên e-commerce và dùng AI chấm điểm xếp hạng.
     Gọi công cụ này sau khi đã xác định rõ từ khóa và danh mục.
     """
-    # Tái sử dụng hàm search_and_prepare_stream siêu việt của bạn
-    raw_products, ranked_stream = await search_and_prepare_stream(
+    session_id = None
+    if context and getattr(context, "session", None) is not None:
+        session_id = getattr(context.session, "id", None)
+
+    # Tái sử dụng hàm search_and_prepare_stream
+    product_ids, products = await search_and_prepare_stream(
         final_search_keyword=keyword,
         user_message=user_message,
         answers=[],
-        trace_id="adk_search"
+        trace_id="adk_search",
+        session_id=session_id,
     )
 
-    # ADK DatabaseSessionService không serialize được async_generator
-    # → Consume hết stream và trả về list
-    products = []
-    async for product in ranked_stream:
-        p_dict = product.model_dump(by_alias=True) if hasattr(product, "model_dump") else product
-        products.append(p_dict)
-
     if context and getattr(context, "state", None) is not None:
-        context.state["pending_products"] = products
+        context.state["raw_product_ids"] = product_ids
+        context.state["pending_product_ids"] = list(product_ids)
+
+    # Chặn LLM gọi thừa: không cần Gemini tóm tắt kết quả search
+    if context and hasattr(context, "actions"):
+        context.actions.skip_summarization = True
 
     return {
         "status": "success",

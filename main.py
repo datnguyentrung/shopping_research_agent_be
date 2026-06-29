@@ -19,9 +19,6 @@ from app.core.neo4j_client import Neo4jClient
 from app.services import redis_service
 from app.services.graph.graph_analytics_service import GraphAnalyticsService
 
-# Import hàm khởi tạo model (điều chỉnh đường dẫn import cho khớp với project của bạn)
-from app.ml_services.query_category_classifier import init_classifier_model
-
 # Configure logging
 logging.basicConfig(
     level=settings.LOG_LEVEL,
@@ -49,13 +46,13 @@ async def lifespan(app: FastAPI):
     """
     logger.info("🚀 Starting up Shopping Research Agent API...")
 
-    try:
-        logger.info("⏳ Initializing Query Category Classifier...")
-        await asyncio.to_thread(init_classifier_model)
-        logger.info("✅ All models initialized successfully!")
-    except Exception as e:
-        logger.error(f"❌ Initialization failed: {str(e)}")
-        raise e
+    # try:
+    #     logger.info("⏳ Initializing Query Category Classifier...")
+    #     await asyncio.to_thread(init_classifier_model)
+    #     logger.info("✅ All models initialized successfully!")
+    # except Exception as e:
+    #     logger.error(f"❌ Initialization failed: {str(e)}")
+    #     raise e
 
     try:
         logger.info("⏳ Connecting to Redis...")

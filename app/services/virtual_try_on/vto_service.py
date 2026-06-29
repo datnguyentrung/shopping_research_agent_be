@@ -125,7 +125,7 @@ async def run_vto_background_task(
         )
 
         # URI trả về từ ArtifactService chính là Public URL
-        public_image_url = saved_artifact.uri
+        public_image_url = saved_artifact.file_data.file_uri
 
         # ==========================================
         # ĐỒNG BỘ KẾT QUẢ RA DATABASE & WS

@@ -55,9 +55,13 @@ async def questionnaire_handler(
     session_obj = getattr(context, "session", None)
     session_id = getattr(session_obj, "id", "unknown") if session_obj else "unknown"
 
+    # Chặn LLM gọi thừa: kết quả questionnaire là data cứng cho UI
+    if context and hasattr(context, "actions"):
+        context.actions.skip_summarization = True
+
     # Đảm bảo khởi tạo các cấu trúc dữ liệu cơ bản trong session
     if "answers" not in session_data: session_data["answers"] = []
-    if "pending_products" not in session_data: session_data["pending_products"] = []
+    if "pending_product_ids" not in session_data: session_data["pending_product_ids"] = []
 
     user_id = session_data.get("user_id")
 
@@ -95,28 +99,26 @@ async def questionnaire_handler(
             final_search_keyword, min_price_filter, max_price_filter = build_search_keyword_from_answers(session_data)
             user_message = _get_user_message_from_state(session_data)
 
-            raw_products, ranked_stream = await search_and_prepare_stream(
+            product_ids, ranked_products = await search_and_prepare_stream(
                 final_search_keyword=final_search_keyword,
                 user_message=user_message,
                 answers=session_data["answers"],
                 min_price_filter=min_price_filter,
                 max_price_filter=max_price_filter,
                 trace_id=session_id,
+                session_id=session_id,
             )
 
-            session_data["raw_products"] = raw_products
-            pending_products = []
-            async for product in ranked_stream:
-                pending_products.append(product)
-            session_data["pending_products"] = pending_products
+            session_data["raw_product_ids"] = product_ids
+            session_data["pending_product_ids"] = list(product_ids)
 
             if context: _sync_state(session_data, context)
-            if not pending_products:
+            if not product_ids:
                 return {"status": "no_products_found", "message": "Không tìm thấy sản phẩm phù hợp."}
 
             return {
                 "status": "survey_completed_and_searched",
-                "total_found": len(pending_products),
+                "total_found": len(product_ids),
                 "search_keyword": final_search_keyword,
                 "message": "Đã nhận toàn bộ câu trả lời. Hệ thống đã NGẦM TÌM KIẾM và re-rank xong. TUYỆT ĐỐI KHÔNG gọi tool search_and_rank_products nữa, hãy trả lời thẳng cho khách hàng."
             }
@@ -163,26 +165,21 @@ async def questionnaire_handler(
         final_search_keyword, min_price_filter, max_price_filter = build_search_keyword_from_answers(session_data)
         user_message = _get_user_message_from_state(session_data)
 
-        raw_products, ranked_stream = await search_and_prepare_stream(
+        product_ids, ranked_products = await search_and_prepare_stream(
             final_search_keyword=final_search_keyword,
             user_message=user_message,
             answers=session_data["answers"],
             min_price_filter=min_price_filter,
             max_price_filter=max_price_filter,
             trace_id=session_id,
+            session_id=session_id,
         )
 
-        session_data["raw_products"] = raw_products
-
-        # Tiêu thụ stream và đẩy hết vào danh sách chờ
-        pending_products = []
-        async for product in ranked_stream:
-            pending_products.append(product)
-
-        session_data["pending_products"] = pending_products
+        session_data["raw_product_ids"] = product_ids
+        session_data["pending_product_ids"] = list(product_ids)
 
         if context: _sync_state(session_data, context)
-        if not pending_products:
+        if not product_ids:
             return {
                 "status": "no_products_found",
                 "message": "Không tìm thấy sản phẩm nào phù hợp với bộ tiêu chí đã chọn."
@@ -191,7 +188,7 @@ async def questionnaire_handler(
         # Trả kết quả sạch về cho bộ não Orchestrator điều phối hiển thị mẫu đầu tiên
         return {
             "status": "survey_completed_and_searched",
-            "total_found": len(pending_products),
+            "total_found": len(product_ids),
             "search_keyword": final_search_keyword,
             "message": "Hoàn tất khảo sát. Hệ thống đã NGẦM TÌM KIẾM và re-rank xong. TUYỆT ĐỐI KHÔNG gọi tool search_and_rank_products nữa, hãy trả lời thẳng cho khách hàng."
         }

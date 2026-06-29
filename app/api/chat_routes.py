@@ -128,10 +128,10 @@ async def stream_chat(
                 logger.error(f"[SWIPE-DEBUG] FAILED to convert state to dict: {state_err}", exc_info=True)
                 state_dict = {}
 
-            # [DEBUG] Log state_dict keys & pending_products count
+            # [DEBUG] Log state_dict keys & pending_product_ids count
             state_keys = list(state_dict.keys()) if isinstance(state_dict, dict) else "NOT_A_DICT"
-            pending_count = len(state_dict.get("pending_products", [])) if isinstance(state_dict, dict) else "N/A"
-            logger.info(f"[SWIPE-DEBUG] state_dict keys={state_keys}, pending_products count={pending_count}")
+            pending_count = len(state_dict.get("pending_product_ids", [])) if isinstance(state_dict, dict) else "N/A"
+            logger.info(f"[SWIPE-DEBUG] state_dict keys={state_keys}, pending_product_ids count={pending_count}")
             logger.info(f"[SWIPE-DEBUG] whitelist count={len(state_dict.get('whitelist', []))}, blacklist count={len(state_dict.get('blacklist', []))}")
 
             # Nhồi tín hiệu vào cho node xử lý
@@ -173,9 +173,8 @@ async def stream_chat(
                         state_update = chunk["state_update"]
                         current_session.state = state_update
 
-                        # save_task = asyncio.create_task(_save_state_bg(state_update, trace_id))
-                        # await save_task
-                        await _save_state_bg(state_update, trace_id)
+                        # Non-blocking: DB save chạy ngầm, không chặn SSE stream
+                        save_task = asyncio.create_task(_save_state_bg(state_update, trace_id))
 
                         continue
 
@@ -446,23 +445,27 @@ async def stream_chat(
                         if chunk["type"] == "a2ui_interactive_product":
                             has_product_in_chunks = True
 
-                    # ── TRẠM 4: Fallback pending_products ──
+                    # ── TRẠM 4: Fallback pending_product_ids ──
                     if not has_product_in_chunks and hasattr(updated_session, "state") and updated_session.state:
                         state_dict = updated_session.state if isinstance(updated_session.state, dict) else updated_session.state.to_dict()
-                        pending = state_dict.get("pending_products", [])
-                        if pending and len(pending) > 0:
-                            _prod = pending[0]
-                            _prod_id = getattr(_prod, "product_id", None) or getattr(_prod, "productId", None) or (str(_prod)[:80] if _prod else "?")
+                        pending_ids = state_dict.get("pending_product_ids", [])
+                        if pending_ids and len(pending_ids) > 0:
+                            _first_pid = pending_ids[0]
                             logger.info(
-                                "[UI-SCAN] FALLBACK → pending_products (reason: has_product=%s, ui_found_len=%d). Yielding product id=%s",
-                                has_product_in_chunks, len(ui_found), _prod_id,
+                                "[UI-SCAN] FALLBACK → pending_product_ids (reason: has_product=%s, ui_found_len=%d). Yielding product id=%s",
+                                has_product_in_chunks, len(ui_found), _first_pid,
                             )
 
-                            chunk_obj = build_interactive_product_chunk(_prod)
-
-                            yield {"data": chunk_obj.model_dump_json(exclude_none=True, by_alias=True)}
+                            # Lấy chi tiết từ Redis cache
+                            from app.services import redis_service
+                            _prod = await redis_service.get_cached_product(trace_id, _first_pid)
+                            if _prod:
+                                chunk_obj = build_interactive_product_chunk(_prod)
+                                yield {"data": chunk_obj.model_dump_json(exclude_none=True, by_alias=True)}
+                            else:
+                                logger.warning("[UI-SCAN] FALLBACK: product %s not found in Redis cache", _first_pid)
                         else:
-                            logger.debug("[UI-SCAN] FALLBACK branch entered but pending_products is empty (has_product=%s, ui_found_len=%s)", has_product_in_chunks, len(ui_found))
+                            logger.debug("[UI-SCAN] FALLBACK branch entered but pending_product_ids is empty (has_product=%s, ui_found_len=%s)", has_product_in_chunks, len(ui_found))
 
                 yield {"data": DoneChunk().model_dump_json(exclude_none=True, by_alias=True)}
                 yield {"data": "[DONE]"}

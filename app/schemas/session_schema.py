@@ -4,8 +4,6 @@ from datetime import datetime
 from typing import Any, Optional
 from uuid import UUID
 
-from app.schemas.product_schemas import CapturedData
-
 
 class Time(BaseModel):
     model_config = ConfigDict(populate_by_name=True, alias_generator=to_camel, from_attributes=True)
@@ -66,11 +64,11 @@ class SessionState(BaseModel):
     current_attribute_id: int | None = None
     answers: list[Answer] = Field(default_factory=list)
 
-    # ── Products & Feedback ──
-    raw_products: list[CapturedData] = Field(default_factory=list)
-    pending_products: list[CapturedData] = Field(default_factory=list)
-    whitelist: list[WhiteListItem] = Field(default_factory=list)
-    blacklist: list[BlackListItem] = Field(default_factory=list)
+    # ── Products & Feedback — chỉ lưu ID, chi tiết cache trên Redis ──
+    raw_product_ids: list[str] = Field(default_factory=list)
+    pending_product_ids: list[str] = Field(default_factory=list)
+    whitelist: list[str] = Field(default_factory=list)
+    blacklist: list[str] = Field(default_factory=list)
     preferred_keywords: list[str] = Field(default_factory=list)
 
     # ── History ──

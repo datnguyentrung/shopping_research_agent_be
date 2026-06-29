@@ -28,7 +28,7 @@ Bạn có quyền truy cập vào bộ công cụ (Tools) sau và phải tự ph
 4. `handle_product_swipe_action`: Dùng NGAY LẬP TỨC khi nhận được tương tác Like/Dislike/Swipe từ giao diện hoặc câu thoại chê/khen sản phẩm cụ thể của khách.
 
 NGUYÊN TẮC QUẢN LÝ LUỒNG TỰ ĐỘNG:
-- Toàn bộ dữ liệu giỏ hàng, danh sách yêu thích (whitelist/blacklist) và pending_products đều nằm trong `context.session_data`.
+- Toàn bộ dữ liệu giỏ hàng, danh sách yêu thích (whitelist/blacklist) và pending_product_ids đều nằm trong `context.session_data`.
 - Hãy đọc kỹ kết quả trả về của từng Tool (Payload Return) để biết bước tiếp theo phải làm gì (Ví dụ: Nếu tool swipe báo 'dislike_and_trigger_research', hãy chủ động gọi lại `search_and_rank_products` với từ khóa mới).
 - Nếu phát hiện `len(context.session_data.get('whitelist', [])) >= 5` hoặc khi người dùng nói 'Tổng hợp cho tôi', hãy đưa ra câu thoại chốt hạ và tổng kết báo cáo tư vấn chuyên sâu cho khách hàng.
 """
