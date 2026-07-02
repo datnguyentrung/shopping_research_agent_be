@@ -3,6 +3,7 @@ from typing import List
 
 from fastapi import HTTPException
 from google.cloud import discoveryengine
+from agentops.sdk.decorators import trace, agent, operation, tool
 
 
 import asyncio
@@ -21,6 +22,7 @@ def parse_protobuf_data(data):
     else:
         return data
 
+@tool(name="VertexProductSearch", cost=0.0015)
 async def vertex_search(request: SearchRequest) -> List[CapturedData]:
     try:
         client = discoveryengine.SearchServiceAsyncClient()

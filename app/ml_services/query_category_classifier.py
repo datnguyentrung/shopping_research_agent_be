@@ -1,8 +1,10 @@
 import httpx
+from agentops.sdk.decorators import trace, agent, operation, tool
 
 ML_CLASSIFIER_URL = "http://localhost:8001/query-category-classifier/"
 
 
+@tool(name="QueryCategoryClassifierModel", cost=0.0)
 async def classify_keyword_topk(text: str, k: int = 3):
     """Gọi API phân loại danh mục sản phẩm tại localhost:8001."""
     async with httpx.AsyncClient() as client:

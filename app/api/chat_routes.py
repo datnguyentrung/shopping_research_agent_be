@@ -8,6 +8,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends
 from sqlalchemy import text
 from sse_starlette import EventSourceResponse
+from agentops.sdk.decorators import trace, agent, operation, tool
 
 from app.core.artifacts import artifact_service
 from app.core.security import get_current_user_optional
@@ -38,7 +39,7 @@ async def stream_chat(
     # 🌟 THÊM LOG Ở ĐÂY 1: Kiểm tra xem Payload vào API có chính xác không
     logger.info(f"📥 [API IN] Nhận request: message='{payload.message}', sessionId='{payload.sessionId}'")
 
-    async def _event_generator():
+    async def _raw_event_generator():
         incoming_session_id = payload.sessionId
         trace_id = None
         is_new_session = False
@@ -202,6 +203,7 @@ async def stream_chat(
             if is_new_session:
                 yield {"data": json.dumps({"type": "a2ui", "a2ui": {"type": "a2ui_session_init", "data": {"sessionId": trace_id}}})}
 
+            @operation(name="RunShoppingOrchestrator")
             async def _run_with_fallback():
                 """Chạy Runner với fallback qua MODELS_TO_TRY."""
                 nonlocal current_runner
@@ -263,6 +265,7 @@ async def stream_chat(
 
                 runner_error = None
 
+                @operation(name="StreamOrchestratorEvents")
                 async def _run_runner():
                     """Task ngầm: chạy ADK runner, đẩy mọi event vào queue."""
                     nonlocal runner_error
@@ -479,6 +482,37 @@ async def stream_chat(
             traceback.print_exc()
             yield {"data": ErrorChunk(error=str(exc)).model_dump_json()}
             yield {"data": "[DONE]"}
+
+    @trace(name="ShoppingChatWorkflow")
+    async def _run_traced_workflow(output_queue: asyncio.Queue):
+        try:
+            async for event in _raw_event_generator():
+                await output_queue.put(event)
+        finally:
+            await output_queue.put(None)
+
+    async def _event_generator():
+        output_queue = asyncio.Queue()
+        workflow_task = asyncio.create_task(_run_traced_workflow(output_queue))
+
+        try:
+            while True:
+                event = await output_queue.get()
+                if event is None:
+                    break
+                yield event
+
+            if workflow_task.done():
+                workflow_error = workflow_task.exception()
+                if workflow_error:
+                    raise workflow_error
+        finally:
+            if not workflow_task.done():
+                workflow_task.cancel()
+                try:
+                    await workflow_task
+                except asyncio.CancelledError:
+                    pass
 
     return EventSourceResponse(
         _event_generator(),

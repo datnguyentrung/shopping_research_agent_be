@@ -1,10 +1,12 @@
 from google import genai
 from google.genai import types
+from agentops.sdk.decorators import trace, agent, operation, tool
 
 from app.utils.load_instruction_from_file import load_instruction_from_file
 from app.utils.request_model_service import _build_user_contents
 from app.utils.fallback_service import generate_with_fallback_async, _safe_json_loads
 
+@tool(name="DislikeReasonAnalyzerModel", cost=0.0)
 async def analyze_dislike_reason(reason: str) -> dict:
     system_instruction = load_instruction_from_file("prompts/analyze_dislike_reason.md")
     contents = _build_user_contents(reason)

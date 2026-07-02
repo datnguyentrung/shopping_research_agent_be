@@ -2,6 +2,8 @@
 # app/services/search_service.py
 import asyncio
 
+from agentops.sdk.decorators import trace, agent, operation, tool
+
 from app.services.search.serper_search import serper_search
 from app.services.search.vertex_search import vertex_search
 from app.utils.trace_log import trace_plain, trace_print
@@ -46,6 +48,7 @@ def _dedupe_by_platform_product_id(*sources):
     return merged
 
 
+@operation(name="RunParallelProductSearches")
 async def run_parallel_searches(
     keyword_vi: str,
     min_price: float = None,
@@ -83,18 +86,18 @@ async def run_parallel_searches(
     task_vertex = asyncio.create_task(vertex_search(search_req))
 
     # Truyền cả min và max vào Serper
-    task_serper = asyncio.create_task(serper_search(keyword_vi, min_price, max_price))
+    # task_serper = asyncio.create_task(serper_search(keyword_vi, min_price, max_price))
 
     # Chờ cả 2 hoàn thành
     vertex_res = await task_vertex
-    serper_res = await task_serper
+    # serper_res = await task_serper
 
     trace_print(
         trace_key,
         "run_parallel_searches",
         "sources_completed",
         vertexCount=len(vertex_res) if vertex_res else 0,
-        serperCount=len(serper_res) if serper_res else 0,
+        # serperCount=len(serper_res) if serper_res else 0,
     )
 
     combined_results = _dedupe_by_platform_product_id(vertex_res, serper_res)

@@ -6,6 +6,7 @@ from typing import Optional, Any
 
 from google.adk.agents.callback_context import CallbackContext
 from google.adk.tools import FunctionTool
+from agentops.sdk.decorators import trace, agent, operation, tool
 
 from app.core.database import AsyncSessionLocal
 from app.services.graph.graph_tracking_service import GraphTrackingService
@@ -92,6 +93,7 @@ def _build_new_keyword(state: ShoppingState, preferred_keywords: list[str]) -> s
 
     return f"{base} {best_preferred}".strip()
 
+@operation(name="ProcessProductSwipeFastPath")
 async def adk_product_swipe_node(state: ShoppingState):
     action = state.get("hidden_action")
     data = state.get("hidden_payload")
@@ -515,6 +517,7 @@ async def adk_product_swipe_node(state: ShoppingState):
 
 
 @FunctionTool
+@operation(name="HandleProductSwipeAction")
 async def handle_product_swipe_action(
     decision: str,
     target_product: dict,

@@ -7,10 +7,12 @@ import logging
 import os
 from contextlib import asynccontextmanager
 
+import agentops
 from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
+from agentops.sdk.decorators import trace, agent, operation, tool
 
 from app.core.config import settings
 from app.api import chat_router, virtual_try_on_router, websocket_vto_router, session_router, \
@@ -25,6 +27,11 @@ logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
 )
 logger = logging.getLogger(__name__)
+
+if settings.AGENTOPS_API_KEY:
+    agentops.init(settings.AGENTOPS_API_KEY, auto_start_session=False)
+else:
+    logger.warning("AgentOps API key is not configured; tracing is disabled.")
 
 scheduler = BackgroundScheduler()
 

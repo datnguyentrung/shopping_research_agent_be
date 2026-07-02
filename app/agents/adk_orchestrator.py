@@ -1,4 +1,5 @@
 from google.adk.agents import LlmAgent
+from agentops.sdk.decorators import trace, agent, operation, tool
 
 from app.shopping_flow.handlers.category_drilldown import category_drilldown_handler
 from app.shopping_flow.handlers.product_swipe import handle_product_swipe_action
@@ -45,6 +46,7 @@ ORCHESTRATOR_TOOLS = [
 ]
 
 
+@agent(name="ShoppingOrchestratorAgent")
 def create_orchestrator_agent(model: str) -> LlmAgent:
     """Tạo orchestrator agent với model cụ thể."""
     return LlmAgent(

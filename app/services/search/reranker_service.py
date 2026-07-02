@@ -5,11 +5,13 @@ from google.genai import types
 from collections.abc import AsyncIterator
 
 from google import genai
+from agentops.sdk.decorators import trace, agent, operation, tool
 
 from app.core.llm_models import MODELS_TO_TRY
 from app.utils.request_model_service import _build_user_contents, get_client
 from app.utils.trace_log import product_summary, trace_print
 
+@operation(name="RankProductsWithLLM")
 async def rank_products_with_llm_stream(
         filtered_products: list,
         user_message: str,
@@ -111,6 +113,7 @@ async def rank_products_with_llm_stream(
 
 
 
+@tool(name="ProductRankingModel", cost=0.0)
 async def stream_ranking_ids(prompt: str) -> AsyncIterator[str]:
     """
     Đọc stream từ LLM và trích xuất product_id ngay khi nó xuất hiện.

@@ -5,6 +5,7 @@ from typing import Any
 
 from google.adk.agents.callback_context import CallbackContext
 from google.adk.tools import FunctionTool
+from agentops.sdk.decorators import trace, agent, operation, tool
 
 from app.shopping_flow.phase_utils import (
     build_attribute_questions,
@@ -44,6 +45,7 @@ def _sync_state_to_context(session_data: dict, context: CallbackContext):
 
 
 @FunctionTool
+@operation(name="HandleCategoryDrilldown")
 async def category_drilldown_handler(
         action: str,
         data: Any,

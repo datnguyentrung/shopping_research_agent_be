@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     REDIS_URL: str = ""
     NGROK_URL: str = ""
     OPENROUTER_API_KEY: str = ""
+    AGENTOPS_API_KEY: str = ""
 
     # --- Các biến bổ sung từ file .env ---
     DEBUG: bool = False

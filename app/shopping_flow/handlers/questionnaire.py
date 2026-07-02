@@ -5,6 +5,7 @@ from typing import Any
 
 from google.adk.agents.callback_context import CallbackContext
 from google.adk.tools import FunctionTool
+from agentops.sdk.decorators import trace, agent, operation, tool
 
 from app.shopping_flow.phase_utils import search_and_prepare_stream, build_search_keyword_from_answers
 from app.shopping_flow.progress_queue import push
@@ -33,6 +34,7 @@ def _get_user_message_from_state(state: ShoppingState) -> str:
 
 
 @FunctionTool
+@operation(name="HandleQuestionnaireAnswers")
 async def questionnaire_handler(
         action: str,
         data: Any,

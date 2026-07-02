@@ -4,6 +4,7 @@ from typing import AsyncGenerator
 from google.genai import types
 from google.adk.agents import LlmAgent
 import base64
+from agentops.sdk.decorators import trace, agent, operation, tool
 from app.core.llm_models import MODELS_TO_TRY
 from app.utils.request_model_service import get_client, get_client_cloud
 
@@ -33,6 +34,7 @@ def _save_binary_file(file_name, data):
     print(f"File saved to to: {file_name}")
 
 
+@tool(name="GeminiFallbackModel", cost=0.0)
 async def generate_with_fallback_async(
         contents: list,
         config: types.GenerateContentConfig,
@@ -66,6 +68,7 @@ async def generate_with_fallback_async(
     raise RuntimeError("Tất cả các model trong MODELS_TO_TRY đều thất bại hoặc hết Quota.")
 
 
+@tool(name="GeminiFallbackStreamModel", cost=0.0)
 async def generate_stream_with_fallback_async(
         contents: list,
         config: types.GenerateContentConfig,

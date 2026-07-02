@@ -1,12 +1,14 @@
 import os
 
 from google.cloud import translate_v2 as translate
+from agentops.sdk.decorators import trace, agent, operation, tool
 
 from app.core.config import settings
 
 os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = settings.GOOGLE_APPLICATION_CREDENTIALS
 
 
+@tool(name="GoogleTranslateService", cost=0.0)
 async def get_bilingual_and_correct(text: str) -> dict:
     """
     Hàm nhận input (có thể sai chính tả), trả về dict chứa bản chuẩn EN và VI.

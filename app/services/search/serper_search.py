@@ -4,6 +4,7 @@ from typing import List
 
 import requests
 import json
+from agentops.sdk.decorators import trace, agent, operation, tool
 
 from app.core.config import settings
 from app.schemas.product_schemas import CapturedData, ShopInfo
@@ -59,6 +60,7 @@ def clean_vnd_price(price_str: str) -> float:
   return float(cleaned) if cleaned else 0.0
 
 
+@tool(name="SerperShoppingSearch", cost=0.0)
 async def serper_search(keyword: str, min_price: float = None, max_price: float = None) -> List[CapturedData]:
   url = "https://google.serper.dev/shopping"
 

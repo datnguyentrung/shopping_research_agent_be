@@ -1,5 +1,6 @@
 from google.adk.agents.callback_context import CallbackContext
 from google.adk.tools import FunctionTool
+from agentops.sdk.decorators import trace, agent, operation, tool
 from app.ml_services.google_translate import get_bilingual_and_correct
 from app.ml_services.query_category_classifier import classify_keyword_topk
 from app.shopping_flow.phase_utils import get_child_categories, search_and_prepare_stream
@@ -12,6 +13,7 @@ logger = logging.getLogger(__name__)
 # TOOL 1: Dành cho việc phân loại & tra cứu danh mục
 # ==========================================
 @FunctionTool
+@operation(name="AnalyzeAndCategorizeRequest")
 async def analyze_and_categorize_request(user_message: str, context: CallbackContext = None):
     """
     Công cụ để dịch từ khóa, phân loại danh mục sản phẩm và tra cứu danh mục con.
@@ -76,6 +78,7 @@ async def analyze_and_categorize_request(user_message: str, context: CallbackCon
 # TOOL 2: Dành cho việc Search & LLM Rerank
 # ==========================================
 @FunctionTool
+@operation(name="SearchAndRankProducts")
 async def search_and_rank_products(keyword: str, user_message: str, context: CallbackContext = None):
     """
     Công cụ tìm kiếm sản phẩm trên e-commerce và dùng AI chấm điểm xếp hạng.

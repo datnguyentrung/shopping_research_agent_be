@@ -2,6 +2,8 @@
 import asyncio
 import random
 
+from agentops.sdk.decorators import trace, agent, operation, tool
+
 from app.shopping_flow.product_filters import apply_product_filters
 from app.agents.state import ShoppingState
 from app.schemas.ui_chunks import MessageChunk
@@ -29,6 +31,7 @@ async def stream_static_message(text: str, chunk_size: int = 3, delay: float = 0
         await asyncio.sleep(delay)
 
 
+@tool(name="CategoryAttributeLookup", cost=0.0)
 async def build_attribute_questions(category_id: str, trace_id: str | None = None) -> list[dict]:
     """Load inherited attributes and keep a compact randomized subset for UI questions."""
     trace_key = trace_id or "no-trace"
@@ -73,6 +76,7 @@ async def build_attribute_questions(category_id: str, trace_id: str | None = Non
     return attributes_data
 
 
+@tool(name="CategoryChildrenLookup", cost=0.0)
 async def get_child_categories(category_id: str, trace_id: str | None = None) -> tuple[list[str], dict[str, str], list]:
     """Load direct children for category drill-down and provide FE-ready option list."""
     trace_key = trace_id or "no-trace"
@@ -95,6 +99,7 @@ async def get_child_categories(category_id: str, trace_id: str | None = None) ->
     return options, mapping, cat_children
 
 
+@operation(name="SearchFilterRankAndCacheProducts")
 async def search_and_prepare_stream(
         final_search_keyword: str,
         user_message: str,

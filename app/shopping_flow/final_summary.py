@@ -2,10 +2,13 @@
 import json
 import traceback
 
+from agentops.sdk.decorators import trace, agent, operation, tool
+
 from app.schemas.ui_chunks import A2UIChunk, MessageChunk
 from app.services.llm.generate_final_summary_stream_service import generate_final_summary_stream
 
 
+@operation(name="GenerateFinalShoppingSummary")
 async def generate_final_summary_with_llm(
         whitelist: list[dict],
         original_keyword: str = "",
