@@ -7,9 +7,11 @@ from typing import Optional, AsyncGenerator
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
+from agentops.sdk.decorators import operation
 
 from app.schemas.ui_chunks import A2UIChunk
 from app.repositories.user_style_repository import UserStyleRepository
+from app.services.agent_ops.chat_context import set_agentops_chat_context
 from app.services.graph.graph_tracking_service import GraphTrackingService
 from app.services.llm.generate_optimized_search_query_service import analyze_and_formulate_query
 from app.services.search.search_service import run_parallel_searches
@@ -104,6 +106,7 @@ def _infer_product_category(name: str) -> Optional[str]:
 # ─────────────────────────────────────────────
 # CORE: search + rerank cho một category
 # ─────────────────────────────────────────────
+@operation(name="FetchRankedOutfitProducts")
 async def _fetch_ranked_products_stream(
         query: str,
         user_message: str,
@@ -118,6 +121,16 @@ async def _fetch_ranked_products_stream(
     2. rank_products_with_llm_stream (LLM reranker)
     3. Đảm bảo MIN_PRODUCTS ≤ output ≤ MAX_PRODUCTS
     """
+    set_agentops_chat_context(
+        session_id=trace_id,
+        phase="OUTFIT_RECOMMENDATION_SEARCH",
+        chat_message=query,
+        extra={
+            "agentops.workflow": "recommend_outfit",
+            "outfit.target_category": target_category,
+            "outfit.search_query": query,
+        },
+    )
     logger.info("[PersonalizedRec] Searching '%s'", query)
 
     await queue.put(A2UIChunk(
@@ -215,6 +228,7 @@ async def _fetch_ranked_products_stream(
 # ─────────────────────────────────────────────
 # PUBLIC API
 # ─────────────────────────────────────────────
+@operation(name="GetPersonalizedOutfitRecommendations")
 async def get_personalized_outfit_recommendations_stream(
         db: AsyncSession,
         user_id: UUID,
@@ -228,6 +242,17 @@ async def get_personalized_outfit_recommendations_stream(
     Không truyền db vào các worker chạy song song — SQLAlchemy Session
     không thread-safe cho concurrent async operations.
     """
+    set_agentops_chat_context(
+        session_id=trace_id,
+        phase="OUTFIT_RECOMMENDATION",
+        chat_message=product_name,
+        extra={
+            "agentops.workflow": "recommend_outfit",
+            "user_id": user_id or "guest",
+            "product_name": product_name,
+        },
+    )
+
     yield A2UIChunk(
         a2ui={
             "type": "a2ui_processing_status",

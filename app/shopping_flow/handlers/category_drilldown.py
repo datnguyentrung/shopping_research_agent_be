@@ -102,6 +102,7 @@ async def category_drilldown_handler(
                 options = random.sample(options, 4)
 
             session_data["category_map"] = updated_cat_map
+            session_data["phase"] = "CATEGORY_DRILLDOWN"
             next_question = {
                 "id": "cat_drilldown_" + uuid.uuid4().hex,
                 "name": "Chi tiết hơn một chút nhé, bạn muốn tìm loại nào?",
@@ -127,6 +128,7 @@ async def category_drilldown_handler(
             # first_attr = attributes.pop(0)
             session_data["attributes"] = attributes             # giữ nguyên để dùng khi SUBMIT_ALL
             session_data["current_attribute_id"] = None         # không còn theo dõi "current" nữa
+            session_data["phase"] = "QUESTIONNAIRE"
 
             _sync_state_to_context(session_data, context)
             if context and hasattr(context, "actions"):
@@ -154,6 +156,7 @@ async def category_drilldown_handler(
 
         session_data["raw_product_ids"] = product_ids
         session_data["pending_product_ids"] = list(product_ids)
+        session_data["phase"] = "PRODUCT_SWIPE"
 
         _sync_state_to_context(session_data, context)
         if not product_ids:

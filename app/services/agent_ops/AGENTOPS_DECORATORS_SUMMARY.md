@@ -80,7 +80,7 @@ Tool được dùng cho các công cụ lấy dữ liệu, gọi model, gọi AP
 - [`app/services/search/serper_search.py`](D:/Thuc_tap_MB/Shopping_Research_Agent/shopping_research_agent_be/app/services/search/serper_search.py)
   - `@tool(name="SerperShoppingSearch", cost=0.0)`
 - [`app/services/search/vertex_search.py`](D:/Thuc_tap_MB/Shopping_Research_Agent/shopping_research_agent_be/app/services/search/vertex_search.py)
-  - `@tool(name="VertexProductSearch", cost=0.0)`
+  - `@tool(name="VertexProductSearch", cost=0.0015)`
 - [`app/services/search/reranker_service.py`](D:/Thuc_tap_MB/Shopping_Research_Agent/shopping_research_agent_be/app/services/search/reranker_service.py)
   - `@tool(name="ProductRankingModel", cost=0.0)`
 - [`app/ml_services/query_category_classifier.py`](D:/Thuc_tap_MB/Shopping_Research_Agent/shopping_research_agent_be/app/ml_services/query_category_classifier.py)

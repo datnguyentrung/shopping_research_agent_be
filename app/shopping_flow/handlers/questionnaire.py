@@ -113,6 +113,7 @@ async def questionnaire_handler(
 
             session_data["raw_product_ids"] = product_ids
             session_data["pending_product_ids"] = list(product_ids)
+            session_data["phase"] = "PRODUCT_SWIPE"
 
             if context: _sync_state(session_data, context)
             if not product_ids:
@@ -179,6 +180,7 @@ async def questionnaire_handler(
 
         session_data["raw_product_ids"] = product_ids
         session_data["pending_product_ids"] = list(product_ids)
+        session_data["phase"] = "PRODUCT_SWIPE"
 
         if context: _sync_state(session_data, context)
         if not product_ids:

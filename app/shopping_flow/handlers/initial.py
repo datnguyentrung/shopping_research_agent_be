@@ -37,6 +37,7 @@ async def analyze_and_categorize_request(user_message: str, context: CallbackCon
     if context and getattr(context, "state", None) is not None:
         context.state["category_map"] = cat_mapping
         context.state["current_category_id"] = top_cat["category_id"]
+        context.state["phase"] = "CATEGORY_DRILLDOWN"
 
         context.state["vi_keyword"] = vi_keyword
         context.state["original_keyword"] = user_message
@@ -56,6 +57,7 @@ async def analyze_and_categorize_request(user_message: str, context: CallbackCon
             if context and getattr(context, "state", None) is not None:
                 context.state["attributes"] = attributes
                 context.state["current_attribute_id"] = None
+                context.state["phase"] = "QUESTIONNAIRE"
 
             return {
                 "status": "trigger_questionnaire_batch",  # FE sẽ nhận diện và vẽ câu hỏi
@@ -100,6 +102,7 @@ async def search_and_rank_products(keyword: str, user_message: str, context: Cal
     if context and getattr(context, "state", None) is not None:
         context.state["raw_product_ids"] = product_ids
         context.state["pending_product_ids"] = list(product_ids)
+        context.state["phase"] = "PRODUCT_SWIPE"
 
     # Chặn LLM gọi thừa: không cần Gemini tóm tắt kết quả search
     if context and hasattr(context, "actions"):

@@ -6,12 +6,14 @@ from typing import List
 
 from fastapi import APIRouter, Form, UploadFile, File, BackgroundTasks, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
+from agentops.sdk.decorators import trace, operation
 
 from app.core.security import get_db_session
 from app.entities.virtual_try_on import VirtualTryOnStatus
 from app.repositories.virtual_try_on_repository import VirtualTryOnRepository
 from app.schemas.virtual_schemas import VirtualTryOnSchema
 from app.services import redis_service
+from app.services.agent_ops.chat_context import set_agentops_chat_context
 from app.services.virtual_try_on.vto_service import run_vto_background_task
 from app.utils.download_image_from_url import download_image_from_url
 from app.utils.sanitize_and_standardize_image import sanitize_and_standardize_image
@@ -23,6 +25,7 @@ router = APIRouter()
 # MAIN ROUTE: KÍCH HOẠT VTO
 # ==========================================
 @router.post("/fire")
+@trace(name="VirtualTryOnFireWorkflow")
 async def fire_vto_request(
         background_tasks: BackgroundTasks,  # Thêm BackgroundTasks
         person_image_file: UploadFile = File(...), # File ảnh người dùng upload lên
@@ -34,6 +37,18 @@ async def fire_vto_request(
         current_user_id = Depends(get_current_user_optional)
 ):
     request_id = str(uuid.uuid4())  # Tự sinh ID vì không còn lấy từ Fal.ai nữa
+    set_agentops_chat_context(
+        session_id=request_id,
+        phase="VTO_REQUEST",
+        chat_message=product_name,
+        extra={
+            "agentops.workflow": "fire_vto_request",
+            "user_id": current_user_id or "guest",
+            "vto.request_id": request_id,
+            "vto.product_name": product_name,
+            "vto.product_url": product_url,
+        },
+    )
 
     # 1. Lưu file ảnh người dùng (UploadFile) xuống ổ cứng tạm
     _, ext = os.path.splitext(person_image_file.filename)
@@ -96,15 +111,19 @@ async def fire_vto_request(
     # ==========================================
     # BƯỚC MỚI: LƯU VÀO DATABASE TRƯỚC
     # ==========================================
-    repo = VirtualTryOnRepository(db)
-    new_try_on_record = await repo.create_try_on(
-        user_id=current_user_id,
-        product_path=product_url,
-        product_name=product_name,
-        product_image_url=db_product_image_url,
-        product_price=product_price,
-        status=VirtualTryOnStatus.PENDING
-    )
+    @operation(name="CreateVirtualTryOnRecord")
+    async def _create_try_on_record():
+        repo = VirtualTryOnRepository(db)
+        return await repo.create_try_on(
+            user_id=current_user_id,
+            product_path=product_url,
+            product_name=product_name,
+            product_image_url=db_product_image_url,
+            product_price=product_price,
+            status=VirtualTryOnStatus.PENDING
+        )
+
+    new_try_on_record = await _create_try_on_record()
 
     # 3. Lưu trạng thái 'pending' vào Redis (DÙNG HÀM HASH MỚI)
     await redis_service.init_vto_hash(

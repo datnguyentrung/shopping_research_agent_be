@@ -16,6 +16,8 @@ from app.agents.adk_orchestrator import shopping_orchestrator, create_orchestrat
 from app.core.llm_models import MODELS_TO_TRY
 from app.agents.session_store import session_service
 from app.schemas.ui_chunks import ChatRequest, ErrorChunk, DoneChunk
+from app.services.agent_ops.chat_context import set_agentops_chat_context
+from app.shopping_flow.phase_utils import search_and_prepare_stream
 from app.utils.fallback_service import _is_retryable_error
 from app.shopping_flow.ui_chunks import build_interactive_product_chunk
 from app.shopping_flow.handlers.product_swipe import adk_product_swipe_node
@@ -102,6 +104,14 @@ async def stream_chat(
         if current_session and current_session.state:
             state_dict = current_session.state if isinstance(current_session.state, dict) else {}
 
+        set_agentops_chat_context(
+            session_id=trace_id,
+            phase=state_dict.get("phase", "INIT"),
+            chat_message=payload.message,
+            hidden_action=payload.hidden_events.action if payload.hidden_events else None,
+            extra={"user_id": final_user_id},
+        )
+
         should_fast_path = (
             payload.hidden_events
             and payload.hidden_events.action == "PRODUCT_FEEDBACK"
@@ -173,6 +183,13 @@ async def stream_chat(
                         # Persist state delta via ADK append_event
                         state_update = chunk["state_update"]
                         current_session.state = state_update
+                        set_agentops_chat_context(
+                            session_id=trace_id,
+                            phase=state_update.get("phase", state_dict.get("phase", "PRODUCT_SWIPE")),
+                            chat_message=payload.message,
+                            hidden_action=payload.hidden_events.action if payload.hidden_events else None,
+                            extra={"user_id": final_user_id},
+                        )
 
                         # Non-blocking: DB save chạy ngầm, không chặn SSE stream
                         save_task = asyncio.create_task(_save_state_bg(state_update, trace_id))
@@ -344,6 +361,20 @@ async def stream_chat(
                     )
 
                 if updated_session and hasattr(updated_session, "events"):
+                    if hasattr(updated_session, "state") and updated_session.state:
+                        updated_state = (
+                            updated_session.state
+                            if isinstance(updated_session.state, dict)
+                            else updated_session.state.to_dict()
+                        )
+                        set_agentops_chat_context(
+                            session_id=trace_id,
+                            phase=updated_state.get("phase", state_dict.get("phase", "INIT")),
+                            chat_message=payload.message,
+                            hidden_action=payload.hidden_events.action if payload.hidden_events else None,
+                            extra={"user_id": final_user_id},
+                        )
+
                     def find_ui_chunks(obj):
                         chunks = []
                         if isinstance(obj, dict):

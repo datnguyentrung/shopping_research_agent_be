@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 from typing import Optional
@@ -6,9 +7,11 @@ from uuid import UUID
 from fastapi import APIRouter, Form, Depends
 from sse_starlette import EventSourceResponse
 from sqlalchemy.ext.asyncio import AsyncSession
+from agentops.sdk.decorators import trace, operation
 
 from app.core.security import get_db_session, get_current_user_optional
 from app.schemas.ui_chunks import A2UIChunk, MessageChunk, DoneChunk, ErrorChunk
+from app.services.agent_ops.chat_context import set_agentops_chat_context
 from app.services.virtual_try_on.personalized_recommendation_service import (
     get_personalized_outfit_recommendations_stream,
 )
@@ -33,8 +36,20 @@ async def recommend_outfit(
     Các chunk trả về theo chuẩn A2UIChunk / MessageChunk / DoneChunk / ErrorChunk
     để FE dùng useSSEChat xử lý giống hệt luồng chat.
     """
+    trace_id = f"outfit_{current_user or 'guest'}"
 
+    @operation(name="StreamOutfitRecommendationEvents")
     async def _event_generator():
+        set_agentops_chat_context(
+            session_id=trace_id,
+            phase="OUTFIT_RECOMMENDATION",
+            chat_message=product_name,
+            extra={
+                "agentops.workflow": "recommend_outfit",
+                "user_id": current_user or "guest",
+                "product_name": product_name,
+            },
+        )
         is_person_image_temp = False
         person_image_path = person_image_url
 
@@ -82,7 +97,7 @@ async def recommend_outfit(
                 user_image_path=person_image_path,
                 product_image_url=product_image_url,
                 product_name=product_name,
-                trace_id=str(current_user) if current_user else "guest",
+                trace_id=trace_id,
             ):
                 yield {"data": chunk.model_dump_json()}
 
@@ -103,8 +118,49 @@ async def recommend_outfit(
                 except Exception as cleanup_err:
                     logger.warning("[recommend_outfit] Cleanup lỗi: %s", cleanup_err)
 
+    @trace(name="OutfitRecommendationWorkflow")
+    async def _run_traced_workflow(output_queue):
+        set_agentops_chat_context(
+            session_id=trace_id,
+            phase="OUTFIT_RECOMMENDATION",
+            chat_message=product_name,
+            extra={
+                "agentops.workflow": "recommend_outfit",
+                "user_id": current_user or "guest",
+                "product_name": product_name,
+            },
+        )
+        try:
+            async for event in _event_generator():
+                await output_queue.put(event)
+        finally:
+            await output_queue.put(None)
+
+    async def _traced_event_generator():
+        output_queue = asyncio.Queue()
+        workflow_task = asyncio.create_task(_run_traced_workflow(output_queue))
+
+        try:
+            while True:
+                event = await output_queue.get()
+                if event is None:
+                    break
+                yield event
+
+            if workflow_task.done():
+                workflow_error = workflow_task.exception()
+                if workflow_error:
+                    raise workflow_error
+        finally:
+            if not workflow_task.done():
+                workflow_task.cancel()
+                try:
+                    await workflow_task
+                except asyncio.CancelledError:
+                    pass
+
     return EventSourceResponse(
-        _event_generator(),
+        _traced_event_generator(),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

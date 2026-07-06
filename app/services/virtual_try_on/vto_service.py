@@ -6,6 +6,7 @@ from uuid import UUID
 
 from google.genai import types
 from openai import OpenAI
+from agentops.sdk.decorators import trace, operation
 
 from app.entities.virtual_try_on import VirtualTryOnStatus
 from app.repositories.virtual_try_on_repository import VirtualTryOnRepository
@@ -16,6 +17,7 @@ from app.services.virtual_try_on.vto_ws_manager import vto_ws_manager
 from app.core.config import settings
 
 from app.core.artifacts import artifact_service
+from app.services.agent_ops.chat_context import set_agentops_chat_context
 from app.services.llm.garment_analyzer_service import generate_dynamic_garment_des
 
 logger = logging.getLogger(__name__)
@@ -34,6 +36,7 @@ def encode_image_to_base64(image_path: str) -> str:
 # ==========================================
 # BACKGROUND TASK: FLUX.2 KLEIN + VISION AGENT + ADK ARTIFACTS
 # ==========================================
+@trace(name="VirtualTryOnBackgroundWorkflow")
 async def run_vto_background_task(
         user_id: str,
         request_id: str,
@@ -42,12 +45,28 @@ async def run_vto_background_task(
         garment_path: str,
         is_garment_temp: bool,
         product_name: str):
+    set_agentops_chat_context(
+        session_id=request_id,
+        phase="VTO_BACKGROUND",
+        chat_message=product_name,
+        extra={
+            "agentops.workflow": "fire_vto_request",
+            "user_id": user_id or "guest",
+            "vto.request_id": request_id,
+            "vto.try_on_id": try_on_id,
+            "vto.product_name": product_name,
+        },
+    )
     try:
         logger.info(f"[{request_id}] Bắt đầu xử lý chuỗi Virtual Try-On phối hợp...")
 
         # 1. GỌI VISION AGENT ĐỂ BÓC TÁCH THUỘC TÍNH SẢN PHẨM
         logger.info(f"[{request_id}] Đang phân tích thuộc tính trang phục...")
-        dynamic_prompt, category, marketing_message = await generate_dynamic_garment_des(garment_path, product_name)
+        @operation(name="AnalyzeVtoGarment")
+        async def _analyze_vto_garment():
+            return await generate_dynamic_garment_des(garment_path, product_name)
+
+        dynamic_prompt, category, marketing_message = await _analyze_vto_garment()
         logger.info(f"[{request_id}] AI đã hiểu sản phẩm: {dynamic_prompt}")
 
         # Xác định vùng thay thế dựa trên danh mục
@@ -92,7 +111,11 @@ async def run_vto_background_task(
                 extra_body={"modalities": ["image"]}
             )
 
-        response = await asyncio.to_thread(call_openrouter)
+        @operation(name="GenerateVirtualTryOnImage")
+        async def _generate_virtual_try_on_image():
+            return await asyncio.to_thread(call_openrouter)
+
+        response = await _generate_virtual_try_on_image()
         response_message = response.choices[0].message
         message_dict = response_message.model_dump()
 
@@ -119,10 +142,14 @@ async def run_vto_background_task(
         filename = f"{folder}/vto_{try_on_id.hex}.jpg"
 
         # Giao việc quản lý, upload, và versioning cho ArtifactService
-        saved_artifact = await artifact_service.save_artifact(
-            filename=filename,
-            artifact=artifact_part
-        )
+        @operation(name="SaveVirtualTryOnArtifact")
+        async def _save_virtual_try_on_artifact():
+            return await artifact_service.save_artifact(
+                filename=filename,
+                artifact=artifact_part
+            )
+
+        saved_artifact = await _save_virtual_try_on_artifact()
 
         # URI trả về từ ArtifactService chính là Public URL
         public_image_url = saved_artifact.file_data.file_uri
@@ -148,10 +175,35 @@ async def run_vto_background_task(
                 "marketing_message": marketing_message
             }
         )
+        set_agentops_chat_context(
+            session_id=request_id,
+            phase="VTO_COMPLETED",
+            chat_message=product_name,
+            extra={
+                "agentops.workflow": "fire_vto_request",
+                "user_id": user_id or "guest",
+                "vto.request_id": request_id,
+                "vto.try_on_id": try_on_id,
+                "vto.category": category,
+                "vto.result_url": public_image_url,
+            },
+        )
         await vto_ws_manager.send_vto_result(request_id, updated_data)
 
     except Exception as e:
         error_msg = str(e)
+        set_agentops_chat_context(
+            session_id=request_id,
+            phase="VTO_ERROR",
+            chat_message=product_name,
+            extra={
+                "agentops.workflow": "fire_vto_request",
+                "user_id": user_id or "guest",
+                "vto.request_id": request_id,
+                "vto.try_on_id": try_on_id,
+                "vto.error": error_msg,
+            },
+        )
         logger.error(f"[❌ THẤT BẠI DIỆN RỘNG] Request {request_id} lỗi hoàn toàn: {error_msg}")
 
         try:
