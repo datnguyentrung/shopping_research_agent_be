@@ -120,6 +120,92 @@ async def stream_chat(
             and payload.hidden_events
         )
 
+        should_skip_questionnaire = (
+                payload.hidden_events
+                and payload.hidden_events.action in ("SKIP_SURVEY", "SKIP_QUESTIONNAIRE", "SKIP_CATEGORY")
+        )
+
+        if should_skip_questionnaire:
+            logger.info("🚀 Kích hoạt Fast-Path cho Skip Questionnaire/Category, bypass LLM!")
+
+            try:
+                state_dict = (
+                    current_session.state
+                    if isinstance(current_session.state, dict)
+                    else current_session.state.to_dict()
+                )
+            except Exception:
+                state_dict = {}
+
+            keyword = (
+                    state_dict.get("vi_keyword")
+                    or state_dict.get("original_keyword")
+                    or payload.message
+                    or ""
+            )
+
+            yield {
+                "data": json.dumps({
+                    "type": "a2ui",
+                    "a2ui": {
+                        "type": "a2ui_processing_status",
+                        "data": {
+                            "statusText": "Đã bỏ qua câu hỏi, đang tìm sản phẩm phù hợp...",
+                            "progressPercent": 45,
+                        },
+                    },
+                }, ensure_ascii=False)
+            }
+
+            product_ids, products = await search_and_prepare_stream(
+                final_search_keyword=keyword,
+                user_message=keyword,
+                answers=[],
+                trace_id=trace_id,
+                session_id=trace_id,
+            )
+
+            state_dict["raw_product_ids"] = product_ids
+            state_dict["pending_product_ids"] = list(product_ids)
+            state_dict["phase"] = "PRODUCT_SWIPE"
+            state_dict["session_id"] = trace_id
+            state_dict["user_id"] = final_user_id
+
+            # Lưu state xuống DB
+            async with AsyncSessionLocal() as db:
+                await db.execute(
+                    text(
+                        "UPDATE sessions "
+                        "SET state = CAST(:state AS jsonb), update_time = NOW() "
+                        "WHERE id = :id"
+                    ),
+                    {
+                        "state": json.dumps(state_dict, ensure_ascii=False),
+                        "id": trace_id,
+                    },
+                )
+                await db.commit()
+
+            if not products:
+                yield {
+                    "data": json.dumps({
+                        "type": "message",
+                        "content": "Mình chưa tìm thấy sản phẩm phù hợp. Bạn thử mô tả cụ thể hơn một chút nhé.",
+                    }, ensure_ascii=False)
+                }
+                yield {"data": DoneChunk().model_dump_json(exclude_none=True, by_alias=True)}
+                yield {"data": "[DONE]"}
+                return
+
+            first_product = products[0]
+
+            chunk_obj = build_interactive_product_chunk(first_product)
+            yield {"data": chunk_obj.model_dump_json(exclude_none=True, by_alias=True)}
+
+            yield {"data": DoneChunk().model_dump_json(exclude_none=True, by_alias=True)}
+            yield {"data": "[DONE]"}
+            return
+
         # ==========================================
         # FAST-PATH CHUYÊN DỤNG CHO PRODUCT SWIPE (BỎ QUA LLM)
         # ==========================================
