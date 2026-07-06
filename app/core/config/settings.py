@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     SEARCH_TIMEOUT: int = 30
     MAX_RESULTS_PER_QUERY: int = 50
     LOG_LEVEL: str = "INFO"
+    ENABLE_SERPER_SEARCH: bool = False
     TRACE_ENABLED: Optional[str] = None  # Có thể để trống hoặc điền giá trị
     TRACE_STREAM: Optional[str] = None  # Có thể để trống hoặc điền giá trị
 

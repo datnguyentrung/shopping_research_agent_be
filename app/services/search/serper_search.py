@@ -1,5 +1,6 @@
 import asyncio
 import re
+import logging
 from typing import List
 
 import requests
@@ -8,6 +9,9 @@ from agentops.sdk.decorators import trace, agent, operation, tool
 
 from app.core.config import settings
 from app.schemas.product_schemas import CapturedData, ShopInfo
+
+
+logger = logging.getLogger(__name__)
 
 
 def map_serper_to_captured_data(serper_data: dict) -> list[CapturedData]:
@@ -62,6 +66,10 @@ def clean_vnd_price(price_str: str) -> float:
 
 @tool(name="SerperShoppingSearch", cost=0.0)
 async def serper_search(keyword: str, min_price: float = None, max_price: float = None) -> List[CapturedData]:
+  if not settings.ENABLE_SERPER_SEARCH:
+    logger.info("Serper search disabled by config; skipping keyword=%s", keyword)
+    return []
+
   url = "https://google.serper.dev/shopping"
 
   payload = {
@@ -91,13 +99,17 @@ async def serper_search(keyword: str, min_price: float = None, max_price: float 
     'Content-Type': 'application/json'
   }
 
-  print(f"Đang gọi API Serper với payload: {payload}")
+  logger.info("Calling Serper API with payload=%s", payload)
 
   loop = asyncio.get_event_loop()
   response = await loop.run_in_executor(
     None,
     lambda: requests.post(url, headers=headers, json=payload)
   )
+
+  if response.status_code >= 400:
+    logger.warning("Serper API returned status=%s body=%s", response.status_code, response.text[:500])
+    return []
 
   data = response.json()
   captured_list = map_serper_to_captured_data(data)

@@ -1,11 +1,13 @@
 
 # app/services/search_service.py
 import asyncio
+import logging
 
 from agentops.sdk.decorators import trace, agent, operation, tool
 
 from app.services.search.serper_search import serper_search
 from app.services.search.vertex_search import vertex_search
+from app.core.config import settings
 from app.utils.trace_log import trace_plain, trace_print
 
 from app.schemas.product_schemas import CapturedData
@@ -85,19 +87,23 @@ async def run_parallel_searches(
 
     task_vertex = asyncio.create_task(vertex_search(search_req))
 
-    # Truyền cả min và max vào Serper
-    # task_serper = asyncio.create_task(serper_search(keyword_vi, min_price, max_price))
-
-    # Chờ cả 2 hoàn thành
     vertex_res = await task_vertex
-    # serper_res = await task_serper
+    serper_res = []
+
+    # Serper đang được tắt mặc định để tránh tăng latency và chi phí API.
+    # Bật bằng ENABLE_SERPER_SEARCH=true khi cần test/đối soát nguồn thứ hai.
+    if settings.ENABLE_SERPER_SEARCH:
+        task_serper = asyncio.create_task(serper_search(keyword_vi, min_price, max_price))
+        serper_res = await task_serper
+    else:
+        logger.debug("Serper search skipped by config for keyword=%s", keyword_vi)
 
     trace_print(
         trace_key,
         "run_parallel_searches",
         "sources_completed",
         vertexCount=len(vertex_res) if vertex_res else 0,
-        # serperCount=len(serper_res) if serper_res else 0,
+        serperCount=len(serper_res) if serper_res else 0,
     )
 
     combined_results = _dedupe_by_platform_product_id(vertex_res, serper_res)
@@ -130,3 +136,4 @@ if __name__ == "__main__":
     # In ra một vài sản phẩm đầu tiên để kiểm tra
     for i, product in enumerate(results[:5]):
         trace_plain(f"Product {i+1}: {product}")
+logger = logging.getLogger(__name__)
