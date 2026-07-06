@@ -6,6 +6,9 @@ from google.adk.agents import LlmAgent
 import base64
 from agentops.sdk.decorators import trace, agent, operation, tool
 from app.core.llm_models import MODELS_TO_TRY
+from app.services.agent_ops.token_usage_normalizer import (
+    set_agentops_llm_usage_from_response,
+)
 from app.utils.request_model_service import get_client, get_client_cloud
 
 # Danh sách các mã lỗi liên quan đến quá tải mạng/hết Quota để kích hoạt Fallback
@@ -52,6 +55,7 @@ async def generate_with_fallback_async(
                 contents=contents,
                 config=config,
             )
+            set_agentops_llm_usage_from_response(response, model=model, provider="gemini")
             return response.text
 
         except Exception as e:
@@ -85,9 +89,13 @@ async def generate_stream_with_fallback_async(
                 contents=contents,
                 config=config,
             )
+            usage_chunk = None
             async for chunk in stream:
+                if getattr(chunk, "usage_metadata", None):
+                    usage_chunk = chunk
                 if text := getattr(chunk, "text", None):
                     yield text
+            set_agentops_llm_usage_from_response(usage_chunk, model=model, provider="gemini")
             return  # Trả về thành công -> Thoát generator
 
         except Exception as e:

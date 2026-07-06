@@ -8,6 +8,9 @@ from google import genai
 from agentops.sdk.decorators import trace, agent, operation, tool
 
 from app.core.llm_models import MODELS_TO_TRY
+from app.services.agent_ops.token_usage_normalizer import (
+    set_agentops_llm_usage_from_response,
+)
 from app.utils.request_model_service import _build_user_contents, get_client
 from app.utils.trace_log import product_summary, trace_print
 
@@ -148,8 +151,11 @@ async def stream_ranking_ids(prompt: str) -> AsyncIterator[str]:
             )
             buffer = ""
             seen_ids = set()
+            usage_chunk = None
 
             async for chunk in stream:
+                if getattr(chunk, "usage_metadata", None):
+                    usage_chunk = chunk
                 if text := getattr(chunk, "text", None):
                     buffer += text
                     # Regex quét qua buffer tìm cấu trúc "product_id": "id_sản_phẩm"
@@ -158,6 +164,7 @@ async def stream_ranking_ids(prompt: str) -> AsyncIterator[str]:
                         if pid not in seen_ids:
                             seen_ids.add(pid)
                             yield pid  # Bắn ngay ID này về luồng xử lý
+            set_agentops_llm_usage_from_response(usage_chunk, model=model, provider="gemini")
             return  # Thành công thì thoát fallback
         except Exception as e:
             print(f"[Warning] Lỗi model '{model}' khi stream ranking: {e}")

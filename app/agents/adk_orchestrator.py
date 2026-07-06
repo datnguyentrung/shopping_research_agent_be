@@ -12,6 +12,8 @@ from app.shopping_flow.handlers.initial import (
     search_and_rank_products
 )
 from app.core.llm_models import MODELS_TO_TRY
+from app.services.agent_ops.chat_context import set_agentops_chat_context
+from app.services.agent_ops.token_usage_normalizer import set_agentops_llm_usage_from_response
 
 
 # ==========================================
@@ -46,6 +48,41 @@ ORCHESTRATOR_TOOLS = [
 ]
 
 
+async def after_model_callback(callback_context=None, llm_response=None, **kwargs):
+    invocation_context = getattr(callback_context, "_invocation_context", None)
+    session = getattr(invocation_context, "session", None)
+    session_id = getattr(session, "id", None)
+    user_id = getattr(invocation_context, "user_id", None)
+
+    state = {}
+    if getattr(callback_context, "state", None) is not None:
+        try:
+            state = callback_context.state.to_dict()
+        except Exception:
+            state = {}
+
+    model = (
+        getattr(llm_response, "model_version", None)
+        or getattr(llm_response, "modelVersion", None)
+        or MODELS_TO_TRY[0]
+    )
+
+    set_agentops_chat_context(
+        session_id=session_id,
+        phase=state.get("phase", "INIT"),
+        extra={
+            "agentops.workflow": "ShoppingChatWorkflow",
+            "user_id": user_id or state.get("user_id") or "guest",
+        },
+    )
+    set_agentops_llm_usage_from_response(
+        llm_response,
+        model=model,
+        provider="gemini",
+    )
+    return None
+
+
 @agent(name="ShoppingOrchestratorAgent")
 def create_orchestrator_agent(model: str) -> LlmAgent:
     """Tạo orchestrator agent với model cụ thể."""
@@ -55,6 +92,7 @@ def create_orchestrator_agent(model: str) -> LlmAgent:
         instruction=ORCHESTRATOR_INSTRUCTION,
         tools=ORCHESTRATOR_TOOLS,
         before_tool_callback=before_tool_callback,
+        after_model_callback=after_model_callback,
     )
 
 

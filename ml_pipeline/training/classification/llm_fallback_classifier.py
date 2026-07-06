@@ -19,6 +19,10 @@ from typing import Dict, List, Tuple
 from google import genai
 from google.genai import types
 
+from app.services.agent_ops.token_usage_normalizer import (
+    set_agentops_llm_usage_from_response,
+)
+
 logger = logging.getLogger(__name__)
 
 # Rate limiting: tránh overload API
@@ -145,6 +149,11 @@ Rules:
                 model="gemini-3.1-flash-lite-preview",
                 contents=prompt,
                 config=self.config,
+            )
+            set_agentops_llm_usage_from_response(
+                response,
+                model="gemini-3.1-flash-lite-preview",
+                provider="gemini",
             )
 
             text = getattr(response, "text", "")

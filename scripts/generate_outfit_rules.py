@@ -4,6 +4,9 @@ import pandas as pd
 import asyncio
 from google.genai import types
 
+from app.services.agent_ops.token_usage_normalizer import (
+    set_agentops_llm_usage_from_response,
+)
 from app.utils.request_model_service import get_client
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -65,6 +68,11 @@ async def generate_rules_from_gemini():
                 model="gemini-3.1-flash-lite-preview",
                 contents=user_prompt,
                 config=config,
+            )
+            set_agentops_llm_usage_from_response(
+                response,
+                model="gemini-3.1-flash-lite-preview",
+                provider="gemini",
             )
 
             batch_rules = json.loads(response.text)
