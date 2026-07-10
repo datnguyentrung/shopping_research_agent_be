@@ -1,6 +1,7 @@
 from google.adk.agents.callback_context import CallbackContext
 from google.adk.tools import FunctionTool
-from agentops.sdk.decorators import trace, agent, operation, tool
+from app.services.agent_ops.decorators import trace, agent, operation, tool
+from app.services.agent_ops.chat_context import set_agentops_chat_context, apply_agentops_span_attributes
 from app.ml_services.google_translate import get_bilingual_and_correct
 from app.ml_services.query_category_classifier import classify_keyword_topk
 from app.shopping_flow.phase_utils import get_child_categories, search_and_prepare_stream
@@ -18,6 +19,17 @@ async def analyze_and_categorize_request(user_message: str, context: CallbackCon
     """
     Công cụ để dịch từ khóa, phân loại danh mục sản phẩm và tra cứu danh mục con.
     """
+    session_id = getattr(context.session, "id", None) if context and hasattr(context, "session") else None
+    phase = getattr(context.state, "to_dict", lambda: {})().get("phase", "INIT") if context and hasattr(context, "state") else "INIT"
+    set_agentops_chat_context(
+        session_id=session_id,
+        phase=phase,
+        extra={"agentops.workflow": "ShoppingChatWorkflow"},
+    )
+    apply_agentops_span_attributes(
+        tool_name="analyze_and_categorize_request",
+        operation_name="tool.analyze_and_categorize_request",
+    )
     push("Đang dịch từ khóa...", 3)
     translation = await get_bilingual_and_correct(user_message)
     vi_keyword, en_keyword = translation.get("vi"), translation.get("en")
@@ -90,6 +102,17 @@ async def search_and_rank_products(keyword: str, user_message: str, context: Cal
     if context and getattr(context, "session", None) is not None:
         session_id = getattr(context.session, "id", None)
 
+    phase = getattr(context.state, "to_dict", lambda: {})().get("phase", "INIT") if context and hasattr(context, "state") else "INIT"
+    set_agentops_chat_context(
+        session_id=session_id,
+        phase=phase,
+        extra={"agentops.workflow": "ShoppingChatWorkflow"},
+    )
+    apply_agentops_span_attributes(
+        tool_name="search_and_rank_products",
+        operation_name="tool.search_and_rank_products",
+    )
+
     # Tái sử dụng hàm search_and_prepare_stream
     product_ids, products = await search_and_prepare_stream(
         final_search_keyword=keyword,
@@ -113,3 +136,4 @@ async def search_and_rank_products(keyword: str, user_message: str, context: Cal
         "total_found": len(products),
         "products": products
     }
+

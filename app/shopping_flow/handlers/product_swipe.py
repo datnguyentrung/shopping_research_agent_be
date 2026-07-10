@@ -6,7 +6,7 @@ from typing import Optional, Any
 
 from google.adk.agents.callback_context import CallbackContext
 from google.adk.tools import FunctionTool
-from agentops.sdk.decorators import trace, agent, operation, tool
+from app.services.agent_ops.decorators import trace, agent, operation, tool
 
 from app.core.database import AsyncSessionLocal
 from app.services.graph.graph_tracking_service import GraphTrackingService
@@ -18,6 +18,7 @@ from app.shopping_flow.final_summary import generate_final_summary_with_llm
 from app.agents.state import ShoppingState
 from app.schemas.ui_chunks import A2UIChunk, MessageChunk
 from app.services.llm.analyze_dislike_reason_service import analyze_dislike_reason
+from app.services.agent_ops.chat_context import set_agentops_chat_context, apply_agentops_span_attributes, apply_agentops_wrapper_span_attributes
 
 logger = logging.getLogger(__name__)
 
@@ -98,6 +99,17 @@ async def adk_product_swipe_node(state: ShoppingState):
     action = state.get("hidden_action")
     data = state.get("hidden_payload")
     session_id = state.get("session_id", "unknown")
+
+    set_agentops_chat_context(
+        session_id=session_id,
+        phase=state.get("phase", "PRODUCT_SWIPE"),
+        hidden_action=action,
+        extra={"agentops.workflow": "ShoppingChatWorkflow"},
+    )
+    apply_agentops_wrapper_span_attributes(
+        tool_name="adk_product_swipe_node",
+        operation_name="ProcessProductSwipeFastPath",
+    )
 
     logger.info(f"[SWIPE-NODE] ENTER | action={action}, data_type={type(data).__name__}, session_id={session_id}")
 
@@ -540,6 +552,16 @@ async def handle_product_swipe_action(
     session_obj = getattr(context, "session", None)
     session_id = getattr(session_obj, "id", "unknown") if session_obj else "unknown"
 
+    set_agentops_chat_context(
+        session_id=session_id,
+        phase=session_data.get("phase", "PRODUCT_SWIPE"),
+        extra={"agentops.workflow": "ShoppingChatWorkflow"},
+    )
+    apply_agentops_span_attributes(
+        tool_name="handle_product_swipe_action",
+        operation_name="tool.handle_product_swipe_action",
+    )
+
     # Chặn LLM gọi thừa: kết quả swipe là data cứng cho UI
     if context and hasattr(context, "actions"):
         context.actions.skip_summarization = True
@@ -661,3 +683,5 @@ async def handle_product_swipe_action(
     except Exception as exc:
         traceback.print_exc()
         return {"status": "error", "message": str(exc)}
+
+

@@ -1,5 +1,5 @@
 import httpx
-from agentops.sdk.decorators import trace, agent, operation, tool
+from app.services.agent_ops.decorators import trace, agent, operation, tool
 
 ML_CLASSIFIER_URL = "http://localhost:8001/query-category-classifier/"
 
@@ -143,3 +143,4 @@ async def classify_keyword_topk(text: str, k: int = 3):
 #             print(f"   - Nhãn Category ID : {category_id}")
 #             print(f"   - Tên danh mục: {category_name}")
 #             print(f"   - Độ tự tin (Score): {score:.2%}")
+

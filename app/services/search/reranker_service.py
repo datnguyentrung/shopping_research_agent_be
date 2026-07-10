@@ -1,18 +1,20 @@
 
 import json
+import logging
 import re
 from google.genai import types
 from collections.abc import AsyncIterator
 
 from google import genai
-from agentops.sdk.decorators import trace, agent, operation, tool
+from app.services.agent_ops.decorators import trace, agent, operation, tool
 
 from app.core.llm_models import MODELS_TO_TRY
-from app.services.agent_ops.token_usage_normalizer import (
-    set_agentops_llm_usage_from_response,
-)
 from app.utils.request_model_service import _build_user_contents, get_client
 from app.utils.trace_log import product_summary, trace_print
+from app.services.agent_ops.chat_context import apply_agentops_span_attributes, apply_agentops_wrapper_span_attributes
+from app.services.agent_ops.token_usage_normalizer import set_agentops_llm_usage_from_response
+
+logger = logging.getLogger(__name__)
 
 @operation(name="RankProductsWithLLM")
 async def rank_products_with_llm_stream(
@@ -28,6 +30,10 @@ async def rank_products_with_llm_stream(
         filteredProducts=len(filtered_products),
         answersCount=len(answers),
         userMessagePreview=user_message[:160],
+    )
+    apply_agentops_span_attributes(
+        tool_name="rank_products_with_llm_stream",
+        operation_name="tool.rank_products_with_llm_stream",
     )
 
     if not filtered_products:
@@ -116,11 +122,15 @@ async def rank_products_with_llm_stream(
 
 
 
-@tool(name="ProductRankingModel", cost=0.0)
+@tool(name="ProductRankingModel")
 async def stream_ranking_ids(prompt: str) -> AsyncIterator[str]:
     """
     Đọc stream từ LLM và trích xuất product_id ngay khi nó xuất hiện.
     """
+    apply_agentops_wrapper_span_attributes(
+        tool_name="ProductRankingModel",
+        operation_name="ProductRankingModel",
+    )
     contents = _build_user_contents(prompt)
 
     generate_content_config = types.GenerateContentConfig(
@@ -151,21 +161,32 @@ async def stream_ranking_ids(prompt: str) -> AsyncIterator[str]:
             )
             buffer = ""
             seen_ids = set()
-            usage_chunk = None
-
             async for chunk in stream:
-                if getattr(chunk, "usage_metadata", None):
-                    usage_chunk = chunk
+                try:
+                    set_agentops_llm_usage_from_response(
+                        chunk,
+                        model=model,
+                        provider="gemini",
+                    )
+                except Exception as usage_err:
+                    logger.warning(
+                        "[AgentOps] Failed to attach Gemini ranking usage for model %s: %s",
+                        model,
+                        usage_err,
+                        exc_info=True,
+                    )
                 if text := getattr(chunk, "text", None):
                     buffer += text
-                    # Regex quét qua buffer tìm cấu trúc "product_id": "id_sản_phẩm"
+                    # Scan the buffer for streamed product_id entries.
                     matches = re.findall(r'"product_id"\s*:\s*"([^"]+)"', buffer)
                     for pid in matches:
                         if pid not in seen_ids:
                             seen_ids.add(pid)
-                            yield pid  # Bắn ngay ID này về luồng xử lý
-            set_agentops_llm_usage_from_response(usage_chunk, model=model, provider="gemini")
+                            yield pid  # Emit this ID immediately to the caller.
             return  # Thành công thì thoát fallback
         except Exception as e:
             print(f"[Warning] Lỗi model '{model}' khi stream ranking: {e}")
             continue
+
+
+

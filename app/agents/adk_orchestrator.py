@@ -1,5 +1,5 @@
 from google.adk.agents import LlmAgent
-from agentops.sdk.decorators import trace, agent, operation, tool
+from app.services.agent_ops.decorators import trace, agent, operation, tool
 
 from app.shopping_flow.handlers.category_drilldown import category_drilldown_handler
 from app.shopping_flow.handlers.product_swipe import handle_product_swipe_action
@@ -12,7 +12,7 @@ from app.shopping_flow.handlers.initial import (
     search_and_rank_products
 )
 from app.core.llm_models import MODELS_TO_TRY
-from app.services.agent_ops.chat_context import set_agentops_chat_context
+from app.services.agent_ops.chat_context import set_agentops_chat_context, apply_agentops_span_attributes
 from app.services.agent_ops.token_usage_normalizer import set_agentops_llm_usage_from_response
 
 
@@ -70,9 +70,17 @@ async def after_model_callback(callback_context=None, llm_response=None, **kwarg
     set_agentops_chat_context(
         session_id=session_id,
         phase=state.get("phase", "INIT"),
+        model=model,
         extra={
             "agentops.workflow": "ShoppingChatWorkflow",
-            "user_id": user_id or state.get("user_id") or "guest",
+            "shopping.user_id": user_id or state.get("user_id") or "guest",
+        },
+    )
+    apply_agentops_span_attributes(
+        operation_name="after_model_callback",
+        extra={
+            "shopping.model": model,
+            "llm.provider": "gemini",
         },
     )
     set_agentops_llm_usage_from_response(
@@ -102,3 +110,4 @@ def create_orchestrator_agent(model: str) -> LlmAgent:
 # Đưa toàn bộ công cụ vào một Agent duy nhất để LLM tự do điều phối linh hoạt (Intent-Driven)
 
 shopping_orchestrator = create_orchestrator_agent(MODELS_TO_TRY[0])
+

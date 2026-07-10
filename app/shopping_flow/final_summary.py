@@ -2,10 +2,11 @@
 import json
 import traceback
 
-from agentops.sdk.decorators import trace, agent, operation, tool
+from app.services.agent_ops.decorators import trace, agent, operation, tool
 
 from app.schemas.ui_chunks import A2UIChunk, MessageChunk
 from app.services.llm.generate_final_summary_stream_service import generate_final_summary_stream
+from app.services.agent_ops.chat_context import set_agentops_chat_context, apply_agentops_wrapper_span_attributes
 
 
 @operation(name="GenerateFinalShoppingSummary")
@@ -25,6 +26,16 @@ async def generate_final_summary_with_llm(
         session_id: session ID to fetch pending product details from Redis.
         progress_offset: Starting percentage for progress yields.
     """
+    set_agentops_chat_context(
+        session_id=session_id,
+        phase="FINAL_SUMMARY",
+        extra={"agentops.workflow": "ShoppingChatWorkflow"},
+    )
+    apply_agentops_wrapper_span_attributes(
+        tool_name="GenerateFinalShoppingSummary",
+        operation_name="GenerateFinalShoppingSummary",
+    )
+
     if not whitelist:
         return
 
@@ -164,3 +175,5 @@ async def generate_final_summary_with_llm(
             },
         }
     )
+
+

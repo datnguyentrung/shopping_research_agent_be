@@ -67,8 +67,12 @@ def set_agentops_llm_usage(
         span.set_attribute("gen_ai.request.model", model)
         span.set_attribute("llm.model_name", model)
 
+    span.set_attribute("business.cost.countable", True)
+    span.set_attribute("business.cost.source", "provider_llm_span")
     span.set_attribute("gen_ai.system", provider)
     span.set_attribute("llm.provider", provider)
+    if model:
+        span.set_attribute("llm.model", model)
 
 
 def _get_usage_value(usage: Any, *keys: str) -> object:
@@ -119,3 +123,4 @@ def set_agentops_llm_usage_from_response(
         model=model,
         provider=provider,
     )
+

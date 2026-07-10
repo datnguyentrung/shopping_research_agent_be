@@ -3,12 +3,13 @@
 import asyncio
 import logging
 
-from agentops.sdk.decorators import trace, agent, operation, tool
+from app.services.agent_ops.decorators import trace, agent, operation, tool
 
 from app.services.search.serper_search import serper_search
 from app.services.search.vertex_search import vertex_search
 from app.core.config import settings
 from app.utils.trace_log import trace_plain, trace_print
+from app.services.agent_ops.chat_context import apply_agentops_span_attributes
 
 from app.schemas.product_schemas import CapturedData
 from app.schemas.ui_chunks import SearchRequest
@@ -66,6 +67,10 @@ async def run_parallel_searches(
         keyword=keyword_vi,
         minPrice=min_price,
         maxPrice=max_price,
+    )
+    apply_agentops_span_attributes(
+        tool_name="run_parallel_searches",
+        operation_name="tool.run_parallel_searches",
     )
 
     trace_plain(f"🔍 [Background] Đang tìm kiếm ngầm cho: {keyword_vi} | Min: {min_price} | Max: {max_price}")
@@ -137,3 +142,4 @@ if __name__ == "__main__":
     for i, product in enumerate(results[:5]):
         trace_plain(f"Product {i+1}: {product}")
 logger = logging.getLogger(__name__)
+

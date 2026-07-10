@@ -29,7 +29,16 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 if settings.AGENTOPS_API_KEY:
-    agentops.init(settings.AGENTOPS_API_KEY, auto_start_session=False)
+    agentops.init(
+        settings.AGENTOPS_API_KEY,
+        auto_start_session=False,
+        default_tags=[
+            "shopping-research-agent",
+            "fastapi",
+            "google-adk",
+            "shopping",
+        ],
+    )
 else:
     logger.warning("AgentOps API key is not configured; tracing is disabled.")
 
@@ -145,7 +154,7 @@ app = FastAPI(
 # Add CORS middleware
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],  # Trong production nên giới hạn lại domain frontend
+    allow_origins=["http://localhost:5173", "http://localhost:5174"],  # Trong production nên giới hạn lại domain frontend
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

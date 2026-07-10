@@ -7,11 +7,11 @@ from typing import Optional, AsyncGenerator
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
-from agentops.sdk.decorators import operation
+from app.services.agent_ops.decorators import operation
 
 from app.schemas.ui_chunks import A2UIChunk
 from app.repositories.user_style_repository import UserStyleRepository
-from app.services.agent_ops.chat_context import set_agentops_chat_context
+from app.services.agent_ops.chat_context import set_agentops_chat_context, apply_agentops_span_attributes
 from app.services.graph.graph_tracking_service import GraphTrackingService
 from app.services.llm.generate_optimized_search_query_service import analyze_and_formulate_query
 from app.services.search.search_service import run_parallel_searches
@@ -126,7 +126,7 @@ async def _fetch_ranked_products_stream(
         phase="OUTFIT_RECOMMENDATION_SEARCH",
         chat_message=query,
         extra={
-            "agentops.workflow": "recommend_outfit",
+            "agentops.workflow": "OutfitRecommendationWorkflow",
             "outfit.target_category": target_category,
             "outfit.search_query": query,
         },
@@ -247,11 +247,12 @@ async def get_personalized_outfit_recommendations_stream(
         phase="OUTFIT_RECOMMENDATION",
         chat_message=product_name,
         extra={
-            "agentops.workflow": "recommend_outfit",
-            "user_id": user_id or "guest",
+            "agentops.workflow": "OutfitRecommendationWorkflow",
+            "shopping.user_id": user_id or "guest",
             "product_name": product_name,
         },
     )
+    apply_agentops_span_attributes(operation_name="PersonalizedOutfitRecommendation")
 
     yield A2UIChunk(
         a2ui={
@@ -541,3 +542,4 @@ async def get_personalized_outfit_recommendations_stream(
             "type": "a2ui_processing_status",
             "data": {"statusText": "🎉 Xong! Bộ gợi ý phối đồ đã được hiển thị mượt mà.", "progressPercent": 100}
         })
+

@@ -6,6 +6,8 @@ from typing import Any
 from google.adk.agents.callback_context import CallbackContext
 from google.adk.tools import BaseTool
 
+from app.services.agent_ops.chat_context import get_agentops_chat_context, apply_agentops_span_attributes
+
 _TRUE_VALUES = {"1", "true", "yes", "y", "on"}
 
 
@@ -77,13 +79,19 @@ def trace_print(trace_id: str, component: str, stage: str, **details: Any) -> No
 def before_tool_callback(tool: BaseTool, args: dict[str, Any], **kwargs) -> None:
     """
     Callback này tự động chạy ngay TRƯỚC KHI agent thực thi một tool.
-    Ta dùng nó để stream UI chunk về cho Frontend.
+    Ta dùng nó để stream UI chunk về cho Frontend và set AgentOps span attributes.
     """
     ui_chunk = None
 
     # Google ADK Tool object thường có thuộc tính .name hoặc .metadata.name
     # Anh check lại chính xác thuộc tính định danh tên tool của BaseTool nhé
     tool_name = getattr(tool, "name", None)
+
+    # Set AgentOps span attributes for every tool call
+    apply_agentops_span_attributes(
+        tool_name=tool_name,
+        operation_name="before_tool_callback",
+    )
 
     if tool_name == "analyze_and_categorize_request":
         ui_chunk = {

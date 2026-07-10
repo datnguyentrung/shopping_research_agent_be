@@ -5,12 +5,13 @@ from typing import Any
 
 from google.adk.agents.callback_context import CallbackContext
 from google.adk.tools import FunctionTool
-from agentops.sdk.decorators import trace, agent, operation, tool
+from app.services.agent_ops.decorators import trace, agent, operation, tool
 
 from app.shopping_flow.phase_utils import search_and_prepare_stream, build_search_keyword_from_answers
 from app.shopping_flow.progress_queue import push
 from app.agents.state import ShoppingState
 from app.core.database import AsyncSessionLocal
+from app.services.agent_ops.chat_context import set_agentops_chat_context, apply_agentops_span_attributes
 from app.services.graph.graph_tracking_service import GraphTrackingService
 from app.services.style_scoring_service import StyleScoringService
 
@@ -56,6 +57,16 @@ async def questionnaire_handler(
         session_data = context.state.to_dict()
     session_obj = getattr(context, "session", None)
     session_id = getattr(session_obj, "id", "unknown") if session_obj else "unknown"
+
+    set_agentops_chat_context(
+        session_id=session_id,
+        phase=session_data.get("phase", "QUESTIONNAIRE"),
+        extra={"agentops.workflow": "ShoppingChatWorkflow"},
+    )
+    apply_agentops_span_attributes(
+        tool_name="questionnaire_handler",
+        operation_name="tool.questionnaire_handler",
+    )
 
     # Chặn LLM gọi thừa: kết quả questionnaire là data cứng cho UI
     if context and hasattr(context, "actions"):
@@ -200,3 +211,4 @@ async def questionnaire_handler(
     except Exception as exc:
         traceback.print_exc()
         return {"status": "error", "message": str(exc)}
+

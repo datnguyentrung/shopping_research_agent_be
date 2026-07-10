@@ -6,7 +6,7 @@ from uuid import UUID
 
 from google.genai import types
 from openai import OpenAI
-from agentops.sdk.decorators import trace, operation
+from app.services.agent_ops.decorators import trace, operation
 
 from app.entities.virtual_try_on import VirtualTryOnStatus
 from app.repositories.virtual_try_on_repository import VirtualTryOnRepository
@@ -17,7 +17,12 @@ from app.services.virtual_try_on.vto_ws_manager import vto_ws_manager
 from app.core.config import settings
 
 from app.core.artifacts import artifact_service
-from app.services.agent_ops.chat_context import set_agentops_chat_context
+from app.services.agent_ops.chat_context import (
+    set_agentops_chat_context,
+    apply_agentops_span_attributes,
+    update_agentops_trace_tags,
+)
+from app.services.agent_ops.token_usage_normalizer import set_agentops_llm_usage_from_response
 from app.services.llm.garment_analyzer_service import generate_dynamic_garment_des
 
 logger = logging.getLogger(__name__)
@@ -36,7 +41,7 @@ def encode_image_to_base64(image_path: str) -> str:
 # ==========================================
 # BACKGROUND TASK: FLUX.2 KLEIN + VISION AGENT + ADK ARTIFACTS
 # ==========================================
-@trace(name="VirtualTryOnBackgroundWorkflow")
+@trace(name="VirtualTryOnWorkflow")
 async def run_vto_background_task(
         user_id: str,
         request_id: str,
@@ -50,11 +55,54 @@ async def run_vto_background_task(
         phase="VTO_BACKGROUND",
         chat_message=product_name,
         extra={
-            "agentops.workflow": "fire_vto_request",
-            "user_id": user_id or "guest",
+            "agentops.workflow": "VirtualTryOnWorkflow",
+            "shopping.user_id": user_id or "guest",
             "vto.request_id": request_id,
             "vto.try_on_id": try_on_id,
             "vto.product_name": product_name,
+            "route": "/fire",
+            "domain": "virtual_try_on",
+            "workflow_name": "VirtualTryOnWorkflow",
+            "request_id": request_id,
+            "job_id": request_id,
+            "stage": "background_job",
+            "model": "black-forest-labs/flux.2-klein-4b",
+            "provider": "openrouter",
+        },
+    )
+    apply_agentops_span_attributes(
+        operation_name="VirtualTryOnWorkflow",
+        extra={
+            "operation": "VirtualTryOnWorkflow",
+            "request_id": request_id,
+            "job_id": request_id,
+            "try_on_id": str(try_on_id),
+            "route": "/fire",
+            "domain": "virtual_try_on",
+            "workflow_name": "VirtualTryOnWorkflow",
+            "stage": "background_job",
+            "model": "black-forest-labs/flux.2-klein-4b",
+            "provider": "openrouter",
+        },
+    )
+    update_agentops_trace_tags(
+        session_id=request_id,
+        phase="VTO_BACKGROUND",
+        workflow="VirtualTryOnWorkflow",
+        user_id=str(user_id) if user_id else "guest",
+        extra_tags=["route:/fire", "status:started"],
+        extra_metadata={
+            "operation": "VirtualTryOnWorkflow",
+            "status": "started",
+            "route": "/fire",
+            "domain": "virtual_try_on",
+            "workflow_name": "VirtualTryOnWorkflow",
+            "request_id": request_id,
+            "job_id": request_id,
+            "try_on_id": str(try_on_id),
+            "stage": "background_job",
+            "model": "black-forest-labs/flux.2-klein-4b",
+            "provider": "openrouter",
         },
     )
     try:
@@ -111,9 +159,36 @@ async def run_vto_background_task(
                 extra_body={"modalities": ["image"]}
             )
 
-        @operation(name="GenerateVirtualTryOnImage")
+        @operation(name="RunVirtualTryOnModel")
         async def _generate_virtual_try_on_image():
-            return await asyncio.to_thread(call_openrouter)
+            apply_agentops_span_attributes(
+                operation_name="RunVirtualTryOnModel",
+                extra={
+                    "operation": "RunVirtualTryOnModel",
+                    "request_id": request_id,
+                    "job_id": request_id,
+                    "try_on_id": str(try_on_id),
+                    "model": "black-forest-labs/flux.2-klein-4b",
+                    "provider": "openrouter",
+                    "domain": "virtual_try_on",
+                    "stage": "background_job",
+                },
+            )
+            response = await asyncio.to_thread(call_openrouter)
+            try:
+                set_agentops_llm_usage_from_response(
+                    response,
+                    model="black-forest-labs/flux.2-klein-4b",
+                    provider="openrouter",
+                )
+            except Exception as usage_err:
+                logger.warning(
+                    "[%s] Failed to attach OpenRouter usage metadata: %s",
+                    request_id,
+                    usage_err,
+                    exc_info=True,
+                )
+            return response
 
         response = await _generate_virtual_try_on_image()
         response_message = response.choices[0].message
@@ -144,6 +219,18 @@ async def run_vto_background_task(
         # Giao việc quản lý, upload, và versioning cho ArtifactService
         @operation(name="SaveVirtualTryOnArtifact")
         async def _save_virtual_try_on_artifact():
+            apply_agentops_span_attributes(
+                operation_name="SaveVirtualTryOnArtifact",
+                extra={
+                    "operation": "SaveVirtualTryOnArtifact",
+                    "request_id": request_id,
+                    "job_id": request_id,
+                    "try_on_id": str(try_on_id),
+                    "route": "/fire",
+                    "domain": "virtual_try_on",
+                    "stage": "background_job",
+                },
+            )
             return await artifact_service.save_artifact(
                 filename=filename,
                 artifact=artifact_part
@@ -157,14 +244,30 @@ async def run_vto_background_task(
         # ==========================================
         # ĐỒNG BỘ KẾT QUẢ RA DATABASE & WS
         # ==========================================
-        async with AsyncSessionLocal() as db:
-            repo = VirtualTryOnRepository(db)
-            await repo.update_status(
-                try_on_id=try_on_id,
-                status=VirtualTryOnStatus.COMPLETED,
-                image_url=public_image_url,
-                description=marketing_message
+        @operation(name="PersistVTOHistory")
+        async def _persist_vto_history():
+            apply_agentops_span_attributes(
+                operation_name="PersistVTOHistory",
+                extra={
+                    "operation": "PersistVTOHistory",
+                    "request_id": request_id,
+                    "job_id": request_id,
+                    "try_on_id": str(try_on_id),
+                    "route": "/fire",
+                    "domain": "virtual_try_on",
+                    "stage": "background_job",
+                },
             )
+            async with AsyncSessionLocal() as db:
+                repo = VirtualTryOnRepository(db)
+                await repo.update_status(
+                    try_on_id=try_on_id,
+                    status=VirtualTryOnStatus.COMPLETED,
+                    image_url=public_image_url,
+                    description=marketing_message
+                )
+
+        await _persist_vto_history()
         logger.info(f"[✅ Hoàn tất DB] Trạng thái COMPLETED cho try_on_id: {try_on_id}")
 
         updated_data = await redis_service.update_vto_hash(
@@ -180,12 +283,55 @@ async def run_vto_background_task(
             phase="VTO_COMPLETED",
             chat_message=product_name,
             extra={
-                "agentops.workflow": "fire_vto_request",
-                "user_id": user_id or "guest",
+                "agentops.workflow": "VirtualTryOnWorkflow",
+                "shopping.user_id": user_id or "guest",
                 "vto.request_id": request_id,
                 "vto.try_on_id": try_on_id,
                 "vto.category": category,
                 "vto.result_url": public_image_url,
+
+                "route": "/fire",
+                "domain": "virtual_try_on",
+                "workflow_name": "VirtualTryOnWorkflow",
+                "request_id": request_id,
+                "job_id": request_id,
+                "stage": "background_job",
+                "model": "black-forest-labs/flux.2-klein-4b",
+                "provider": "openrouter",
+            },
+        )
+        apply_agentops_span_attributes(
+            operation_name="VTOCompleted",
+            extra={
+                "operation": "VTOCompleted",
+                "request_id": request_id,
+                "job_id": request_id,
+                "try_on_id": str(try_on_id),
+                "route": "/fire",
+                "domain": "virtual_try_on",
+                "stage": "background_job",
+            },
+        )
+        update_agentops_trace_tags(
+            session_id=request_id,
+            phase="VTO_COMPLETED",
+            workflow="VirtualTryOnWorkflow",
+            user_id=str(user_id) if user_id else "guest",
+            extra_tags=["route:/fire", "status:ok"],
+            extra_metadata={
+                "operation": "VTOCompleted",
+                "status": "ok",
+                "route": "/fire",
+                "domain": "virtual_try_on",
+                "workflow_name": "VirtualTryOnWorkflow",
+                "request_id": request_id,
+                "job_id": request_id,
+                "try_on_id": str(try_on_id),
+                "category": category,
+                "result_url": public_image_url,
+                "stage": "background_job",
+                "model": "black-forest-labs/flux.2-klein-4b",
+                "provider": "openrouter",
             },
         )
         await vto_ws_manager.send_vto_result(request_id, updated_data)
@@ -197,11 +343,41 @@ async def run_vto_background_task(
             phase="VTO_ERROR",
             chat_message=product_name,
             extra={
-                "agentops.workflow": "fire_vto_request",
-                "user_id": user_id or "guest",
+                "agentops.workflow": "VirtualTryOnWorkflow",
+                "shopping.user_id": user_id or "guest",
                 "vto.request_id": request_id,
                 "vto.try_on_id": try_on_id,
                 "vto.error": error_msg,
+
+                "route": "/fire",
+                "domain": "virtual_try_on",
+                "workflow_name": "VirtualTryOnWorkflow",
+                "request_id": request_id,
+                "job_id": request_id,
+                "stage": "background_job",
+                "model": "black-forest-labs/flux.2-klein-4b",
+                "provider": "openrouter",
+            },
+        )
+        update_agentops_trace_tags(
+            session_id=request_id,
+            phase="VTO_ERROR",
+            workflow="VirtualTryOnWorkflow",
+            user_id=str(user_id) if user_id else "guest",
+            extra_tags=["route:/fire", "status:error"],
+            extra_metadata={
+                "operation": "VirtualTryOnWorkflow",
+                "status": "error",
+                "route": "/fire",
+                "domain": "virtual_try_on",
+                "workflow_name": "VirtualTryOnWorkflow",
+                "request_id": request_id,
+                "job_id": request_id,
+                "try_on_id": str(try_on_id),
+                "stage": "background_job",
+                "model": "black-forest-labs/flux.2-klein-4b",
+                "provider": "openrouter",
+                "error": error_msg,
             },
         )
         logger.error(f"[❌ THẤT BẠI DIỆN RỘNG] Request {request_id} lỗi hoàn toàn: {error_msg}")
@@ -224,3 +400,4 @@ async def run_vto_background_task(
             os.remove(person_path)
         if is_garment_temp and os.path.exists(garment_path):
             os.remove(garment_path)
+

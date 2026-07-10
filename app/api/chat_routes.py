@@ -5,10 +5,10 @@ import uuid
 from typing import Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy import text
 from sse_starlette import EventSourceResponse
-from agentops.sdk.decorators import trace, agent, operation, tool
+from app.services.agent_ops.decorators import trace, agent, operation, tool
 
 from app.core.artifacts import artifact_service
 from app.core.security import get_current_user_optional
@@ -16,7 +16,8 @@ from app.agents.adk_orchestrator import shopping_orchestrator, create_orchestrat
 from app.core.llm_models import MODELS_TO_TRY
 from app.agents.session_store import session_service
 from app.schemas.ui_chunks import ChatRequest, ErrorChunk, DoneChunk
-from app.services.agent_ops.chat_context import set_agentops_chat_context
+from app.services.agent_ops.chat_context import set_agentops_chat_context, apply_agentops_span_attributes, \
+    update_agentops_trace_tags
 from app.shopping_flow.phase_utils import search_and_prepare_stream
 from app.utils.fallback_service import _is_retryable_error
 from app.shopping_flow.ui_chunks import build_interactive_product_chunk
@@ -26,7 +27,6 @@ from app.core.database import AsyncSessionLocal
 
 # Import ADK
 from google.adk.runners import Runner
-from google.adk.events import Event, EventActions
 from google.genai.types import Content, Part
 import logging
 # Khởi tạo logger
@@ -35,9 +35,17 @@ router = APIRouter()
 
 @router.post("/chat")
 async def stream_chat(
+        request: Request,
         payload: ChatRequest,
         current_user: Optional[UUID] = Depends(get_current_user_optional),
 ) -> EventSourceResponse:
+    logger.info(
+        "[AUTH-DEBUG] current_user=%s has_auth_header=%s cookies=%s",
+        current_user,
+        bool(request.headers.get("authorization")),
+        list(request.cookies.keys()),
+    )
+
     # 🌟 THÊM LOG Ở ĐÂY 1: Kiểm tra xem Payload vào API có chính xác không
     logger.info(f"📥 [API IN] Nhận request: message='{payload.message}', sessionId='{payload.sessionId}'")
 
@@ -87,6 +95,17 @@ async def stream_chat(
             trace_id = str(uuid.uuid4())
             is_new_session = True
             logger.info(f"Creating new session with trace_id: {trace_id} for user: {current_user}")
+            set_agentops_chat_context(
+                session_id=trace_id,
+                phase="INIT",
+                chat_message=payload.message,
+                hidden_action=payload.hidden_events.action if payload.hidden_events else None,
+                extra={
+                    # "agentops.workflow": "ShoppingChatWorkflow",
+                    "shopping.user_id": final_user_id,
+                },
+            )
+            apply_agentops_span_attributes(operation_name="CreateNewSession")
             # Chủ động bắt ADK tạo khung Session mới trong DB luôn
 
             initial_state = {}
@@ -109,7 +128,25 @@ async def stream_chat(
             phase=state_dict.get("phase", "INIT"),
             chat_message=payload.message,
             hidden_action=payload.hidden_events.action if payload.hidden_events else None,
-            extra={"user_id": final_user_id},
+            extra={
+                # "agentops.workflow": "ShoppingChatWorkflow",
+                "shopping.user_id": final_user_id,
+            },
+        )
+        apply_agentops_span_attributes(operation_name="stream_chat")
+
+        update_agentops_trace_tags(
+            session_id=trace_id,
+            phase=state_dict.get("phase", "INIT"),
+            # workflow="ShoppingChatWorkflow",
+            chat_message=payload.message,
+            hidden_action=payload.hidden_events.action if payload.hidden_events else None,
+            user_id=final_user_id,
+            extra_tags=["route:/chat"],
+            extra_metadata={
+                "operation": "stream_chat",
+                "is_new_session": is_new_session,
+            },
         )
 
         should_fast_path = (
@@ -127,6 +164,17 @@ async def stream_chat(
 
         if should_skip_questionnaire:
             logger.info("🚀 Kích hoạt Fast-Path cho Skip Questionnaire/Category, bypass LLM!")
+            set_agentops_chat_context(
+                session_id=trace_id,
+                phase=state_dict.get("phase", "QUESTIONNAIRE"),
+                chat_message=payload.message,
+                hidden_action=payload.hidden_events.action if payload.hidden_events else None,
+                extra={
+                    # "agentops.workflow": "ShoppingChatWorkflow",
+                    "shopping.user_id": final_user_id,
+                },
+            )
+            apply_agentops_span_attributes(operation_name="SkipQuestionnaireFastPath")
 
             try:
                 state_dict = (
@@ -171,6 +219,32 @@ async def stream_chat(
             state_dict["session_id"] = trace_id
             state_dict["user_id"] = final_user_id
 
+            set_agentops_chat_context(
+                session_id=trace_id,
+                phase="PRODUCT_SWIPE",
+                chat_message=payload.message,
+                hidden_action=payload.hidden_events.action if payload.hidden_events else None,
+                extra={
+                    # "agentops.workflow": "ShoppingChatWorkflow",
+                    "shopping.user_id": final_user_id,
+                },
+            )
+
+            update_agentops_trace_tags(
+                session_id=trace_id,
+                phase="PRODUCT_SWIPE",
+                # workflow="ShoppingChatWorkflow",
+                chat_message=payload.message,
+                hidden_action=payload.hidden_events.action if payload.hidden_events else None,
+                user_id=final_user_id,
+                extra_tags=["fast_path:skip_questionnaire"],
+                extra_metadata={
+                    "operation": "SkipQuestionnaireFastPath",
+                },
+            )
+
+            apply_agentops_span_attributes(operation_name="SkipQuestionnaireFastPath")
+
             # Lưu state xuống DB
             async with AsyncSessionLocal() as db:
                 await db.execute(
@@ -211,6 +285,30 @@ async def stream_chat(
         # ==========================================
         if should_fast_path:
             logger.info("🚀 Kích hoạt Fast-Path cho Product Swipe, bypass LLM!")
+            set_agentops_chat_context(
+                session_id=trace_id,
+                phase="PRODUCT_SWIPE",
+                chat_message=payload.message,
+                hidden_action=payload.hidden_events.action if payload.hidden_events else None,
+                extra={
+                    # "agentops.workflow": "ShoppingChatWorkflow",
+                    "shopping.user_id": final_user_id,
+                },
+            )
+            apply_agentops_span_attributes(operation_name="ProductSwipeFastPath")
+
+            update_agentops_trace_tags(
+                session_id=trace_id,
+                phase="PRODUCT_SWIPE",
+                # workflow="ShoppingChatWorkflow",
+                chat_message=payload.message,
+                hidden_action=payload.hidden_events.action if payload.hidden_events else None,
+                user_id=final_user_id,
+                extra_tags=["fast_path:product_swipe"],
+                extra_metadata={
+                    "operation": "ProductSwipeFastPath",
+                },
+            )
 
             # [DEBUG] Log raw session state type & hidden_events
             logger.info(f"[SWIPE-DEBUG] current_session.state type={type(current_session.state)}, is_None={current_session.state is None}")
@@ -274,7 +372,27 @@ async def stream_chat(
                             phase=state_update.get("phase", state_dict.get("phase", "PRODUCT_SWIPE")),
                             chat_message=payload.message,
                             hidden_action=payload.hidden_events.action if payload.hidden_events else None,
-                            extra={"user_id": final_user_id},
+                            extra={
+                                # "agentops.workflow": "ShoppingChatWorkflow",
+                                "shopping.user_id": final_user_id,
+                            },
+                        )
+                        apply_agentops_span_attributes(operation_name="ProductSwipeFastPath")
+
+                        update_agentops_trace_tags(
+                            session_id=trace_id,
+                            phase=state_update.get("phase", state_dict.get("phase", "PRODUCT_SWIPE")),
+                            # workflow="ShoppingChatWorkflow",
+                            chat_message=payload.message,
+                            hidden_action=payload.hidden_events.action if payload.hidden_events else None,
+                            user_id=final_user_id,
+                            extra_tags=["state:update"],
+                            extra_metadata={
+                                "operation": "ProductSwipeStateUpdate",
+                                "whitelist_count": len(state_update.get("whitelist", [])),
+                                "blacklist_count": len(state_update.get("blacklist", [])),
+                                "pending_count": len(state_update.get("pending_product_ids", [])),
+                            },
                         )
 
                         # Non-blocking: DB save chạy ngầm, không chặn SSE stream
@@ -314,6 +432,19 @@ async def stream_chat(
 
                 for model in MODELS_TO_TRY:
                     try:
+                        set_agentops_chat_context(
+                            session_id=trace_id,
+                            phase=state_dict.get("phase", "INIT"),
+                            chat_message=payload.message,
+                            hidden_action=payload.hidden_events.action if payload.hidden_events else None,
+                            model=model,
+                            extra={
+                                # "agentops.workflow": "ShoppingChatWorkflow",
+                                "shopping.user_id": final_user_id,
+                            },
+                        )
+                        apply_agentops_span_attributes(operation_name="RunShoppingOrchestrator")
+
                         if model != MODELS_TO_TRY[0]:
                             logger.info(f"[Fallback] Orchestrator chuyển sang model '{model}'...")
                             current_runner = Runner(
@@ -373,6 +504,7 @@ async def stream_chat(
                     """Task ngầm: chạy ADK runner, đẩy mọi event vào queue."""
                     nonlocal runner_error
                     try:
+                        apply_agentops_span_attributes(operation_name="StreamOrchestratorEvents")
                         async for event in _run_with_fallback():
                             await progress_queue.put(event)
                     except Exception as e:
@@ -458,7 +590,24 @@ async def stream_chat(
                             phase=updated_state.get("phase", state_dict.get("phase", "INIT")),
                             chat_message=payload.message,
                             hidden_action=payload.hidden_events.action if payload.hidden_events else None,
-                            extra={"user_id": final_user_id},
+                            extra={
+                                # "agentops.workflow": "ShoppingChatWorkflow",
+                                "shopping.user_id": final_user_id,
+                            },
+                        )
+                        apply_agentops_span_attributes(operation_name="AfterRunnerUIScan")
+
+                        update_agentops_trace_tags(
+                            session_id=trace_id,
+                            phase=updated_state.get("phase", state_dict.get("phase", "INIT")),
+                            # workflow="ShoppingChatWorkflow",
+                            chat_message=payload.message,
+                            hidden_action=payload.hidden_events.action if payload.hidden_events else None,
+                            user_id=final_user_id,
+                            extra_tags=["runner:ui_scan"],
+                            extra_metadata={
+                                "operation": "AfterRunnerUIScan",
+                            },
                         )
 
                     def find_ui_chunks(obj):
@@ -597,14 +746,42 @@ async def stream_chat(
         except Exception as exc:
             import traceback
             traceback.print_exc()
+
+            try:
+                update_agentops_trace_tags(
+                    session_id=locals().get("trace_id"),
+                    phase="ERROR",
+                    # workflow="ShoppingChatWorkflow",
+                    chat_message=payload.message,
+                    hidden_action=payload.hidden_events.action if payload.hidden_events else None,
+                    user_id=locals().get("final_user_id"),
+                    extra_tags=["status:error"],
+                    extra_metadata={
+                        "error": str(exc),
+                    },
+                )
+            except Exception:
+                pass
+
             yield {"data": ErrorChunk(error=str(exc)).model_dump_json()}
             yield {"data": "[DONE]"}
 
-    @trace(name="ShoppingChatWorkflow")
+    @trace(
+        name="ShoppingChatWorkflow",
+        tags=["shopping_chat"],
+    )
     async def _run_traced_workflow(output_queue: asyncio.Queue):
         try:
             async for event in _raw_event_generator():
                 await output_queue.put(event)
+
+        except Exception as e:
+            logger.error("[TRACE-WORKFLOW] ShoppingChatWorkflow failed: %s", e, exc_info=True)
+            await output_queue.put({
+                "data": ErrorChunk(error=str(e)).model_dump_json(exclude_none=True, by_alias=True)
+            })
+            await output_queue.put({"data": "[DONE]"})
+
         finally:
             await output_queue.put(None)
 
@@ -665,3 +842,4 @@ async def get_chat_history(
         "sessionId": session_id,
         "history": history
     }
+

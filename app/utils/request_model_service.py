@@ -6,9 +6,6 @@ from google import genai
 from google.genai import types
 
 from app.core.config.settings import settings
-from app.services.agent_ops.token_usage_normalizer import (
-    set_agentops_llm_usage_from_response,
-)
 
 client = None
 
@@ -64,14 +61,10 @@ async def generate_with_fallback_async(
                 contents=contents,
                 config=config,
             )
-            usage_chunk = None
             async for chunk in stream:
-                if getattr(chunk, "usage_metadata", None):
-                    usage_chunk = chunk
                 if text := getattr(chunk, "text", None):
                     chunks.append(text)
 
-            set_agentops_llm_usage_from_response(usage_chunk, model=model, provider="gemini")
             return "".join(chunks)
 
         except Exception as e:
@@ -87,3 +80,4 @@ async def generate_with_fallback_async(
             raise e
 
     raise RuntimeError("Tat ca cac model fallback deu qua tai.")
+

@@ -2,7 +2,7 @@
 import asyncio
 import random
 
-from agentops.sdk.decorators import trace, agent, operation, tool
+from app.services.agent_ops.decorators import trace, agent, operation, tool
 
 from app.shopping_flow.product_filters import apply_product_filters
 from app.agents.state import ShoppingState
@@ -15,6 +15,7 @@ from app.services.search.search_service import run_parallel_searches
 from app.utils.trace_log import trace_print
 from app.shopping_flow.progress_queue import push
 from app.services import redis_service
+from app.services.agent_ops.chat_context import apply_agentops_span_attributes
 
 
 async def stream_static_message(text: str, chunk_size: int = 3, delay: float = 0.03):
@@ -126,6 +127,10 @@ async def search_and_prepare_stream(
         minPrice=min_price_filter,
         maxPrice=max_price_filter,
     )
+    apply_agentops_span_attributes(
+        tool_name="search_and_prepare_stream",
+        operation_name="tool.search_and_prepare_stream",
+    )
 
     push("Đang quét kho hàng từ nhiều nguồn...", 48)
 
@@ -203,3 +208,4 @@ def get_user_message(session: dict, payload) -> str:
     if hasattr(payload, "message") and payload.message and payload.message.strip():
         return payload.message.strip()
     return (session.get("original_keyword") or "").strip()
+

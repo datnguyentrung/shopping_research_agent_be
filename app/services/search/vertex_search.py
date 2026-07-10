@@ -3,7 +3,7 @@ from typing import List
 
 from fastapi import HTTPException
 from google.cloud import discoveryengine
-from agentops.sdk.decorators import trace, agent, operation, tool
+from app.services.agent_ops.decorators import trace, agent, operation, tool
 
 
 import asyncio
@@ -86,3 +86,4 @@ if __name__ == "__main__":
     test_request = SearchRequest(keyword="áo sơ mi trắng", category_filter=None)
     search_results = asyncio.run(vertex_search(test_request))
     print(json.dumps(search_results, indent=2, ensure_ascii=False))
+

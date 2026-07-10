@@ -1,7 +1,7 @@
 import os
 
 from google.cloud import translate_v2 as translate
-from agentops.sdk.decorators import trace, agent, operation, tool
+from app.services.agent_ops.decorators import trace, agent, operation, tool
 from opentelemetry import trace as otel_trace
 
 from app.core.config import settings
@@ -102,3 +102,4 @@ async def get_bilingual_and_correct(text: str) -> dict:
 # for word in inputs:
 #     result = get_bilingual_and_correct(word)
 #     print(f"Nhập: {word} -> Output: en: {result['en']}, vi: {result['vi']}")
+

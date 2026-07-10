@@ -4,11 +4,10 @@ from typing import AsyncGenerator
 from google.genai import types
 from google.adk.agents import LlmAgent
 import base64
-from agentops.sdk.decorators import trace, agent, operation, tool
+from app.services.agent_ops.decorators import trace, agent, operation, tool
 from app.core.llm_models import MODELS_TO_TRY
-from app.services.agent_ops.token_usage_normalizer import (
-    set_agentops_llm_usage_from_response,
-)
+from app.services.agent_ops.chat_context import apply_agentops_wrapper_span_attributes
+from app.services.agent_ops.token_usage_normalizer import set_agentops_llm_usage_from_response
 from app.utils.request_model_service import get_client, get_client_cloud
 
 # Danh sách các mã lỗi liên quan đến quá tải mạng/hết Quota để kích hoạt Fallback
@@ -37,7 +36,7 @@ def _save_binary_file(file_name, data):
     print(f"File saved to to: {file_name}")
 
 
-@tool(name="GeminiFallbackModel", cost=0.0)
+@tool(name="GeminiFallbackModel")
 async def generate_with_fallback_async(
         contents: list,
         config: types.GenerateContentConfig,
@@ -45,6 +44,10 @@ async def generate_with_fallback_async(
     """
     Sử dụng cho các tác vụ trả về 1 cục Text hoặc JSON (Không stream).
     """
+    apply_agentops_wrapper_span_attributes(
+        tool_name="GeminiFallbackModel",
+        operation_name="GeminiFallbackModel",
+    )
     client = get_client()
 
     for model in MODELS_TO_TRY:
@@ -55,7 +58,19 @@ async def generate_with_fallback_async(
                 contents=contents,
                 config=config,
             )
-            set_agentops_llm_usage_from_response(response, model=model, provider="gemini")
+            try:
+                set_agentops_llm_usage_from_response(
+                    response,
+                    model=model,
+                    provider="gemini",
+                )
+            except Exception as usage_err:
+                logger.warning(
+                    "[AgentOps] Failed to attach Gemini usage for model %s: %s",
+                    model,
+                    usage_err,
+                    exc_info=True,
+                )
             return response.text
 
         except Exception as e:
@@ -72,7 +87,7 @@ async def generate_with_fallback_async(
     raise RuntimeError("Tất cả các model trong MODELS_TO_TRY đều thất bại hoặc hết Quota.")
 
 
-@tool(name="GeminiFallbackStreamModel", cost=0.0)
+@tool(name="GeminiFallbackStreamModel")
 async def generate_stream_with_fallback_async(
         contents: list,
         config: types.GenerateContentConfig,
@@ -80,6 +95,10 @@ async def generate_stream_with_fallback_async(
     """
     Sử dụng cho các tác vụ cần stream Text ra UI (ví dụ: Final Summary).
     """
+    apply_agentops_wrapper_span_attributes(
+        tool_name="GeminiFallbackStreamModel",
+        operation_name="GeminiFallbackStreamModel",
+    )
     client = get_client()
 
     for model in MODELS_TO_TRY:
@@ -89,13 +108,23 @@ async def generate_stream_with_fallback_async(
                 contents=contents,
                 config=config,
             )
-            usage_chunk = None
             async for chunk in stream:
-                if getattr(chunk, "usage_metadata", None):
-                    usage_chunk = chunk
+                try:
+                    set_agentops_llm_usage_from_response(
+                        chunk,
+                        model=model,
+                        provider="gemini",
+                    )
+                except Exception as usage_err:
+                    logger.warning(
+                        "[AgentOps] Failed to attach Gemini stream usage for model %s: %s",
+                        model,
+                        usage_err,
+                        exc_info=True,
+                    )
                 if text := getattr(chunk, "text", None):
                     yield text
-            set_agentops_llm_usage_from_response(usage_chunk, model=model, provider="gemini")
+            return  # Tr??? v??? th??nh c??ng -> Tho??t generator
             return  # Trả về thành công -> Thoát generator
 
         except Exception as e:
@@ -168,3 +197,6 @@ async def run_llm_agent_with_fallback(
         f"Tất cả {len(models_to_try)} model đều thất bại cho agent '{name}'. "
         "Hệ thống đang quá tải hoặc hết quota."
     )
+
+
+

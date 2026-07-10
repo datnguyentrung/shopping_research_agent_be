@@ -5,7 +5,7 @@ from typing import List
 
 import requests
 import json
-from agentops.sdk.decorators import trace, agent, operation, tool
+from app.services.agent_ops.decorators import trace, agent, operation, tool
 
 from app.core.config import settings
 from app.schemas.product_schemas import CapturedData, ShopInfo
@@ -123,3 +123,4 @@ if __name__ == "__main__":
     print(f"Tổng sản phẩm thu được từ Serper: {len(results)}")
     # In ra một vài sản phẩm đầu tiên để kiểm tra
     print(json.dumps(results, indent=3, ensure_ascii=False))
+

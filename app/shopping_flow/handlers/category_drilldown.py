@@ -5,7 +5,7 @@ from typing import Any
 
 from google.adk.agents.callback_context import CallbackContext
 from google.adk.tools import FunctionTool
-from agentops.sdk.decorators import trace, agent, operation, tool
+from app.services.agent_ops.decorators import trace, agent, operation, tool
 
 from app.shopping_flow.phase_utils import (
     build_attribute_questions,
@@ -14,6 +14,7 @@ from app.shopping_flow.phase_utils import (
 )
 from app.shopping_flow.progress_queue import push
 from app.agents.state import ShoppingState
+from app.services.agent_ops.chat_context import set_agentops_chat_context, apply_agentops_span_attributes
 
 
 def _build_search_keyword_from_session(state: ShoppingState, extra_terms: list[str] | None = None) -> str:
@@ -67,6 +68,16 @@ async def category_drilldown_handler(
 
     session_obj = getattr(context, "session", None)
     session_id = getattr(session_obj, "id", "unknown") if session_obj else "unknown"
+
+    set_agentops_chat_context(
+        session_id=session_id,
+        phase=session_data.get("phase", "CATEGORY_DRILLDOWN"),
+        extra={"agentops.workflow": "ShoppingChatWorkflow"},
+    )
+    apply_agentops_span_attributes(
+        tool_name="category_drilldown_handler",
+        operation_name="tool.category_drilldown_handler",
+    )
 
     if action != "SUBMIT_CATEGORY":
         return {"status": "ignored", "message": "Hành động không được hỗ trợ trong luồng này."}
@@ -171,3 +182,4 @@ async def category_drilldown_handler(
     except Exception as exc:
         traceback.print_exc()
         return {"status": "error", "message": str(exc)}
+
